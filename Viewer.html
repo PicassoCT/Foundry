@@ -54,11 +54,10 @@ section:last-child{padding-bottom:0}
 #state:before{content:"";width:6px;height:6px;background:currentColor;border-radius:100%}
 #state.paused{color:var(--muted)}
 [hidden]{display:none!important}
-#layers{margin-top:14px}
-.legend{display:flex;align-items:center;gap:18px;font-size:12px;color:#c3cdd0}
-.legend span{display:flex;align-items:center;gap:6px}
-.legend span:before{content:"";width:13px;height:2px;background:var(--amber)}
-.legend span:last-child:before{background:var(--cyan)}
+#advance{margin-top:10px;width:100%;padding:0 12px;justify-content:space-between}
+#advance .stamp{color:var(--cyan);font-size:13px}
+#advance svg{color:var(--cyan)}
+#advance span:first-child{display:flex;align-items:center;gap:8px}
 #modes button{font-size:13px}
 button,input{font:inherit;cursor:pointer;touch-action:manipulation;accent-color:var(--amber);margin:0;-webkit-tap-highlight-color:transparent}
 button{color:#c3cdd0;border:1px solid var(--line);border-radius:5px;background:#1a2024;height:39px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:550;white-space:nowrap;transition:background .1s,color .1s,border-color .1s}
@@ -68,6 +67,7 @@ button:active{transform:translateY(1px)}
 button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 button[aria-pressed=true]{color:var(--amber);background:#352b1e;border-color:#946a31}
 .track{margin:5px 0 14px;position:relative}
+.track:before{content:"";position:absolute;bottom:-2px;height:8px;width:1px;left:50%;background:var(--amber)}
 .track:after{content:"";display:block;height:4px;margin:0 6px;background:repeating-linear-gradient(to right,#526069 0 1px,transparent 1px 6.25%);border-right:1px solid #526069}
 input[type=range]{appearance:none;-webkit-appearance:none;display:block;height:26px;width:100%;padding:0;border:0;background:transparent}
 input[type=range]::-webkit-slider-runnable-track{height:4px;background:linear-gradient(to right,var(--amber) var(--pct),#384147 var(--pct));border-radius:2px}
@@ -129,7 +129,7 @@ kbd+span{margin-right:16px}
         <path d="M20 1 37 10.5 31.7 13.5 20 7 8.3 13.5 3 10.5Z M3 14.5 8.3 17.5V26L18 31.5V38L3 29.5Z M37 14.5 31.7 17.5V26L22 31.5V38L37 29.5Z" fill="currentColor"/>
         <path d="m20 11 8 4.5-8 4.5-8-4.5Z M12 18.5l6.5 3.7v6L12 24.5Z M28 18.5l-6.5 3.7v6l6.5-3.7Z" fill="currentColor"/>
       </svg>
-      <h1>FOUNDRY</h1><span class="sub">Nanotech assembly</span>
+      <h1>FOUNDRY</h1><span class="sub">Assembly atlas</span>
     </div>
     <div class="stats"><span><b>144</b> frames</span><i></i><span><b>18</b> fps</span><i></i><span><b>8</b> s loop</span></div>
   </header>
@@ -159,6 +159,10 @@ kbd+span{margin-right:16px}
         <div id="speeds" class="switch" role="group" aria-label="Playback speed">
           <button data-value="0.25">0.25×</button><button data-value="0.5">0.5×</button><button data-value="1" aria-pressed="true">1×</button><button data-value="2">2×</button>
         </div>
+        <button id="advance" title="Pause and follow the same machine one generation later (G)">
+          <span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h2v7a3 3 0 0 0 3 3h6.2L11 10.3l1.4-1.4 5.6 5.6-5.6 5.5-1.4-1.4 3.2-3.1H8a5 5 0 0 1-5-5Z"/></svg>Next generation</span>
+          <span class="stamp">+4.00 s</span>
+        </button>
       </section>
       <section>
         <div class="row"><span class="label">Staggered tiling</span><span class="format" id="dimensions">320 × 320</span></div>
@@ -169,14 +173,9 @@ kbd+span{margin-right:16px}
         </div>
       </section>
       <section>
-        <div class="row"><span class="label">Texture</span><span class="format" id="format">Layered</span></div>
+        <div class="row"><span class="label">Texture</span><span class="format" id="format">RGB</span></div>
         <div class="switch" id="modes" role="group" aria-label="Atlas">
-          <button data-value="RGB">Opaque</button><button data-value="RGBA">Overlay</button><button data-value="Layered" aria-pressed="true">Layered</button>
-        </div>
-        <div id="layers">
-          <div class="row"><label for="spacing" class="label">Wave spacing</label><output id="interval" for="spacing" class="format">3.84 s</output></div>
-          <input type="range" min="2" max="6" step=".04" value="3.84" id="spacing" style="--pct:46%" title="Time between assembly and subsidence at the same spot">
-          <div class="legend"><span>Construction</span><span>Subsidence</span></div>
+          <button data-value="RGB" aria-pressed="true">Opaque</button><button data-value="RGBA">Transparent</button>
         </div>
         <div class="row background" id="backdrop" hidden>
           <span class="label">Backdrop</span>
@@ -193,7 +192,7 @@ kbd+span{margin-right:16px}
   </div>
   <footer>
     <span>12 × 12 atlas &nbsp;·&nbsp; 4 px wrap &nbsp;·&nbsp; 3936 × 3936 px</span>
-    <div class="shortcuts"><kbd>Space</kbd><span> play / pause</span><kbd>← →</kbd> step</div>
+    <div class="shortcuts"><kbd>Space</kbd><span> play / pause</span><kbd>← →</kbd><span> step</span><kbd>G</kbd> generation</div>
   </footer>
 </main>
 <script>
@@ -202,156 +201,17 @@ const $ = id => document.getElementById(id);
 const atlas = {columns:12, frames:144, fps:18, size:320, gutter:4};
 const pitch = atlas.size + atlas.gutter * 2;
 const canvas = $('output'), ctx = canvas.getContext('2d'), cache = new Map();
-let img, current = 'Layered', background = 'grid', tiles = 1;
+let img, current = 'RGB', background = 'grid', tiles = 1;
 let position = 0, speed = 1, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let last = performance.now(), painted = -1;
-const course=document.createElement('canvas'), deck=course.getContext('2d');
-const duration=atlas.frames/atlas.fps;
-let spacing=Number($('spacing').value)/duration;
-function blit(context,frame,col,row,x,y,size){
-  // Include negative indices so that subsiding machinery can cross the left edge.
+function blit(frame,col,row,size){
+  // Each image already contains all visible generations. Match the GLSL
+  // sampler's two-second phase offsets and skip each frame's gutters.
   const phase=(col+2*row+Math.floor(row*.5))%4;
-  const now=(frame+36*phase+atlas.frames)%atlas.frames;
+  const now=(frame+36*phase)%atlas.frames;
   const sx=now%atlas.columns*pitch+atlas.gutter;
   const sy=Math.floor(now/atlas.columns)*pitch+atlas.gutter;
-  context.drawImage(img,sx,sy,atlas.size,atlas.size,x,y,size,size);
-}
-function layers(frame){
-  const w=canvas.width, size=w/tiles;
-  ctx.fillStyle='#182937';
-  ctx.fillRect(0,0,w,w);
-  // The lower crew keeps running behind the new steelwork.
-  const time=frame/atlas.frames+.17;
-  const oldFrame=frame+72;
-  ctx.save();
-  ctx.translate(w,0);
-  ctx.rotate(Math.PI/2);
-  ctx.globalAlpha=.57;
-  for(let row=0; row<tiles; row++)for(let col=0; col<tiles; col++)
-    blit(ctx,oldFrame,col,row,col*size,row*size,size);
-  ctx.restore();
-
-  // Pack a margin of neighboring machinery for the descending strips.
-  const side=atlas.size*tiles, pad=32, border=pad/side;
-  if(course.width!==side+2*pad)course.width=course.height=side+2*pad;
-  deck.clearRect(0,0,course.width,course.height);
-  for(let row=-1; row<tiles; row++)for(let col=-1; col<tiles; col++)
-    blit(deck,frame,col,row,pad+col*atlas.size,pad+row*atlas.size,atlas.size);
-
-  // Local age = fract(time / 8 + .17 - (.83*x + .17*(1-y))).
-  // Draw each successive passage in unwrapped time so the wrap cannot
-  // switch the entire surface at once. Both edges share one depth vector.
-  ctx.save();
-  ctx.scale(w,w);
-  const a=.83,b=.17, dx=.017/tiles, dy=.033/tiles;
-  const xAt=(s,y)=>(s-b*(1-y))/a;
-  // Attenuate only the lip of each bend, so equipment is hidden by the
-  // descending structure without a hard cut across the underlying machines.
-  const start=pad+side*xAt(time-2,0), reach=3*side/(a*a+b*b);
-  const mask=deck.createLinearGradient(start,pad,start+a*reach,pad-b*reach);
-  for(let i=0;i<3;i++){
-    mask.addColorStop(i/3,'transparent');
-    mask.addColorStop((i+1-spacing-.12)/3,'transparent');
-    mask.addColorStop((i+1-spacing-.035)/3,'black');
-    mask.addColorStop((i+.95)/3,'black');
-    mask.addColorStop((i+1)/3,'transparent');
-  }
-  deck.globalCompositeOperation='destination-in';
-  deck.fillStyle=mask;
-  deck.fillRect(0,0,course.width,course.height);
-  deck.globalCompositeOperation='source-over';
-  function strip(front,lo,hi,z0,z1) {
-    // Piecewise affine projection of one sloping strip of the active deck.
-    const slope=(z1-z0)/(hi-lo), offset=z0+(front-b-lo)*slope;
-    ctx.save();
-    ctx.transform(1-a*dx*slope,-a*dy*slope,b*dx*slope,1+b*dy*slope,dx*offset,dy*offset);
-    const y0=-border, y1=1;
-    const left=front-hi-(z1===0?.48/w:0),right=front-lo+(z0===0?.48/w:0);
-    ctx.beginPath();
-    ctx.moveTo(xAt(left,y0),y0);ctx.lineTo(xAt(right,y0),y0);
-    ctx.lineTo(xAt(right,y1),y1);ctx.lineTo(xAt(left,y1),y1);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(course,-border,-border,1+2*border,1+2*border);
-    if(z0!==z1){
-      const x=xAt(front-lo,0), k=(hi-lo)/(a*a+b*b);
-      const shade=ctx.createLinearGradient(x,0,x-a*k,b*k);
-      shade.addColorStop(0,'transparent');
-      shade.addColorStop(z1===1?.7:.3,'rgba(8,22,35,.29)');
-      shade.addColorStop(1,'transparent');
-      ctx.fillStyle=shade;
-      ctx.fillRect(-border,-border,1+2*border,1+2*border);
-    }
-    ctx.restore();
-  }
-  function rail(s,color,direction) {
-    // Amber weld heads and cyan return clamps run along their guides.
-    const width=Math.max(1.35/w,.0047/tiles);
-    const step=1/(6*tiles);
-    ctx.save();
-    ctx.transform(1,0,b/a,1,xAt(s,0),0);
-    ctx.fillStyle='#0c1522';ctx.fillRect(-2.5*width,0,5*width,1);
-    ctx.fillStyle='#879aad';ctx.fillRect(-2*width,0,4*width,1);
-    ctx.fillStyle='#293747';ctx.fillRect(-1.35*width,0,2.7*width,1);
-    ctx.fillStyle=color;ctx.fillRect(-.44*width,0,.88*width,1);
-    for(let i=-1;i<=6*tiles;i++){
-      const y=step*(i+.5-(direction*2*frame/atlas.frames)%1);
-      ctx.fillStyle='#122031';ctx.fillRect(-4*width,y-.14*step,8*width,.28*step);
-      ctx.fillStyle=color;ctx.fillRect(-3.1*width,y-.106*step,6.2*width,.212*step);
-      ctx.fillStyle='#293747';ctx.fillRect(-2.4*width,y-.075*step,4.8*width,.15*step);
-      ctx.fillStyle=color;ctx.fillRect(-width,y-.03*step,2*width,.06*step);
-    }
-    ctx.restore();
-  }
-  // The covers are fixed to the face. Two shutters slide from each
-  // cross-member and leave the working level visible between them.
-  function enclosure(){
-    const nx=6*tiles,ny=7*tiles,h=1/ny,l=1/nx;
-    const clamp=v=>Math.max(0,Math.min(1,v));
-    const width=Math.max(1/w,.0043/tiles);
-    ctx.beginPath();
-    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
-      const x=i*l,y=j*h;
-      const age=(time-a*(x+l*.5)-b*(1-y-h*.5)+1)%1;
-      const close=age<.04?clamp((.036-age)/.026):clamp((age-spacing+.018)/.173);
-      if(!close)continue;
-      const reach=l*clamp(close*2);
-      const travel=h*.21*clamp((close-.22)/.74);
-      ctx.moveTo(x,y);ctx.lineTo(x+reach,y);
-      ctx.moveTo(x,y+h);ctx.lineTo(x+reach,y+h);
-      ctx.moveTo(x,y);ctx.lineTo(x,y+reach*h/l);
-      const rise=reach*h/l;
-      ctx.moveTo(x,y);ctx.lineTo(x+reach,y+rise);
-      ctx.moveTo(x,y+h);ctx.lineTo(x+reach,y+h-rise);
-      if(travel<=0)continue;
-      for(const sign of [-1,1]){
-        const edge=sign===1?y:y+h;
-        ctx.fillStyle='#111f31';ctx.fillRect(x,edge,l,sign*travel);
-        ctx.fillStyle='#35485e';ctx.fillRect(x+width,edge,l-2*width,sign*travel*.92);
-        ctx.fillStyle='#8c9fb3';ctx.fillRect(x+width,edge+sign*travel*.88,l-2*width,-sign*width*.85);
-        if(travel>.1*h){
-          ctx.fillStyle='#acc0d1';ctx.fillRect(x+.065*l,edge+sign*h*.066,width*1.35,width*1.35);
-          ctx.fillStyle='#68c6d6';ctx.fillRect(x+.68*l,edge+sign*h*.066,.14*l,width);
-        }
-      }
-    }
-    ctx.lineWidth=width*2.35;ctx.strokeStyle='#0e1b29';ctx.stroke();
-    ctx.lineWidth=width*1.55;ctx.strokeStyle='#6b8095';ctx.stroke();
-    ctx.lineWidth=width*.43;ctx.strokeStyle='#a5bbcf';ctx.stroke();
-  }
-  for(let i=-1;i<=1;i++){
-    const front=time+i;
-    if(front<-.1 || front>1.1+spacing+.12)continue;
-    strip(front,0,.08,1,0);
-    strip(front,spacing,spacing+.12,0,1);
-    strip(front,.08,spacing,0,0);
-  }
-  enclosure();
-  for(let i=-1;i<=1;i++){
-    rail(time+i-.021,'#ffb44c',1);
-    rail(time+i-spacing-.065,'#84e4e0',-1);
-  }
-  ctx.restore();
+  ctx.drawImage(img,sx,sy,atlas.size,atlas.size,col*size,row*size,size,size);
 }
 function draw(force=false) {
   const frame = Math.floor(position);
@@ -367,9 +227,8 @@ function draw(force=false) {
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'low';
-  if(current==='Layered')layers(frame);
-  else for(let row=0;row<tiles;row++)for(let col=0;col<tiles;col++)
-    blit(ctx,frame,col,row,col*size,row*size,size);
+  for(let row=0;row<tiles;row++)for(let col=0;col<tiles;col++)
+    blit(frame,col,row,size);
 }
 function resize(){
   // Equal integral pixel widths keep every seam at an exact pixel boundary.
@@ -389,13 +248,11 @@ async function setTexture(mode) {
   select('modes',mode);
   select('swatches',mode==='RGBA'? background : '');
   img=null;
-  $('layers').hidden=mode!=='Layered';
-  $('backdrop').hidden=mode==='Layered';
-  const format=mode==='RGB'?'RGB':'RGBA';
-  const file='LuaUI/Foundry/Foundry-'+format+'.png';
+  $('backdrop').hidden=mode!=='RGBA';
+  const file='LuaUI/Foundry/Foundry-'+mode+'.png';
   $('notice').textContent='Loading atlas…'; $('notice').hidden=false;
-  if (!cache.has(format)){
-    cache.set(format,new Promise((resolve,reject)=>{
+  if (!cache.has(mode)){
+    cache.set(mode,new Promise((resolve,reject)=>{
       const texture=new Image();
       texture.onload=()=>resolve(texture);
       texture.onerror=()=>reject(new Error('Extract the complete pack. Unable to load '+file+'.'));
@@ -403,7 +260,7 @@ async function setTexture(mode) {
     }));
   }
   try{
-    const texture=await cache.get(format);
+    const texture=await cache.get(mode);
     if(current!==mode) return;
     if(texture.naturalWidth!==pitch*atlas.columns || texture.naturalHeight!==pitch*atlas.frames/atlas.columns){
       throw new Error('Expected a 3936 × 3936 atlas in '+file+'.');
@@ -413,7 +270,7 @@ async function setTexture(mode) {
     draw(true);
     $('notice').hidden=true;
   }catch(error){
-    cache.delete(format);
+    cache.delete(mode);
     if(current===mode) $('notice').textContent=error.message;
   }
 }
@@ -442,23 +299,25 @@ bind('tiles',value=>{
 });
 bind('speeds',value=>{speed=Number(value);select('speeds',value);});
 bind('modes',setTexture);
-$('spacing').oninput=e=>{
-  const seconds=Number(e.target.value);
-  spacing=seconds/duration;
-  $('interval').textContent=seconds.toFixed(2)+' s';
-  $('spacing').style.setProperty('--pct',(seconds-2)*25+'%');
-  draw(true);
-};
-bind('swatches',value=>{background=value;setTexture('RGBA');});
+bind('swatches',value=>{
+  background=value;
+  $('view').dataset.bg=background;
+  select('swatches',background);
+});
 $('scrub').oninput=e=>seek(Number(e.target.value));
 $('play').onclick=()=>setPlaying(!playing);
 $('prev').onclick=()=>seek(Math.floor(position)-1);
 $('next').onclick=()=>seek(Math.floor(position)+1);
+// The same physical assembly is now one station deeper. A second jump
+// returns to the same phase of the repeating two-generation sequence.
+function nextGeneration(){seek(Math.floor(position)+atlas.frames/2);}
+$('advance').onclick=nextGeneration;
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey||e.target===$('spacing')) return;
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
   if(e.code==='Space'){if(!e.repeat)setPlaying(!playing);}
   else if(e.key==='ArrowRight')seek(Math.floor(position)+1);
   else if(e.key==='ArrowLeft')seek(Math.floor(position)-1);
+  else if(e.key.toLowerCase()==='g'){if(!e.repeat)nextGeneration();}
   else if(e.key==='Home')seek(0);
   else if(e.key==='End')seek(atlas.frames-1);
   else return;

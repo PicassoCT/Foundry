@@ -93,8 +93,9 @@ function widget:DrawWorld()
         gl.Uniform("uTiles", tiles)
         gl.Uniform("uDebug", debugMode)
         local _,_,_,_,built = Spring.GetUnitHealth(id)
+        -- Reveal the recessed steel bed through cutouts in the baked animation.
         gl.Uniform("uLayered", 1)
-        gl.Uniform("uConstruction", built or 1)
+        gl.Uniform("uConstruction", built or 1)  -- housing gauge and wall lights
 
         -- Replace this demo panel with the game's world-space face(s).
         drawFace({x-half, y+radius+4, z-half}, {2*half,0,0}, {0,0,2*half})

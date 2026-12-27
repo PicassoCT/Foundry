@@ -26,6 +26,13 @@ vec4 foundryFrame(float frame, vec2 uv, float lod) {
     return vec4(c.rgb * c.a, c.a);
 }
 
+// Explicit LOD for non-uniform control flow, e.g. after a ray/wall test.
+vec4 foundrySampleLod(vec2 tileUV, vec2 frames, float lod) {
+    vec4 a = foundryFrame(frames.x, tileUV, lod);
+    if (foundryStep.z <= 0.0) return a;
+    return mix(a, foundryFrame(frames.y, tileUV, lod), foundryStep.z);
+}
+
 // Returns PREMULTIPLIED color. For a surface shader, use
 //     vec4 ink = sampleFoundry(tileUV) * buildOpacity;
 //     baseRGB = ink.rgb + baseRGB * (1.0 - ink.a);
@@ -35,9 +42,7 @@ vec4 foundrySampleAt(vec2 tileUV, vec2 frames) {
     vec2 dx = dFdx(tileUV * foundrySize);
     vec2 dy = dFdy(tileUV * foundrySize);
     float lod = 0.5 * log2(clamp(max(dot(dx, dx), dot(dy, dy)), 1.0, 16.0));
-    vec4 a = foundryFrame(frames.x, tileUV, lod);
-    if (foundryStep.z <= 0.0) return a;
-    return mix(a, foundryFrame(frames.y, tileUV, lod), foundryStep.z);
+    return foundrySampleLod(tileUV, frames, lod);
 }
 
 vec4 sampleFoundry(vec2 tileUV) {
@@ -46,39 +51,23 @@ vec4 sampleFoundry(vec2 tileUV) {
 
 // Keep UVs unwrapped. Each direction visits all four phases in a 4x4 block.
 // The border animation has a two-second period shared by these phases.
-vec4 sampleFoundryStaggered(vec2 tileUV) {
+vec2 foundryStaggeredFrames(vec2 tileUV) {
     vec2 cell = mod(floor(tileUV), 4.0);
     float phase = mod(cell.x + 2.0 * cell.y + floor(0.5 * cell.y), 4.0);
-    vec2 frames = mod(foundryStep.xy + 36.0 * phase, 144.0);
-    return foundrySampleAt(tileUV, frames);
+    return mod(foundryStep.xy + 36.0 * phase, 144.0);
+}
+vec4 sampleFoundryStaggered(vec2 tileUV) {
+    return foundrySampleAt(tileUV, foundryStaggeredFrames(tileUV));
 }
 
-
-// A cycle is one atlas revolution. Surface UVs can be continuous across
-// multiple panels. Do not wrap either axis before computing a wave.
 float foundryCycle() {
     return (foundryStep.x + foundryStep.z) / 144.;
 }
-float foundryAge(vec2 p) {
-    return fract(foundryCycle() + .17 - dot(vec2(p.x,1.-p.y),vec2(.83,.17)));
-}
-// uConstruction controls how long a new station remains in service. The
-// retire wave follows the assembly wave, even at constant game progress.
-float foundrySpacing(float progress) {
-    return mix(.24,.48,clamp(progress,0.,1.));
-}
-float foundryCoverage(vec2 surfaceUV,float progress) {
-    float a=foundryAge(surfaceUV);
-    float retire=foundrySpacing(progress);
-    return smoothstep(.0,.046,a)*(1.-smoothstep(retire+.068,retire+.12,a))
-           *smoothstep(.0,.07,progress);
-}
-// existing is premultiplied. Supply a live underlying pass if desired.
+
+// Existing surface and result are premultiplied. The atlas already contains
+// every generation. Keep the surfaceUV argument for older material callers.
+// Progress controls opacity of the whole effect, with no age mask or UV shift.
 vec4 foundryOverlay(vec4 existing, vec2 tileUV, vec2 surfaceUV, float progress) {
-    float age=foundryAge(surfaceUV), retire=foundrySpacing(progress);
-    float sink=smoothstep(retire,retire+.12,age)*(1.-smoothstep(.7,.99,age));
-    vec4 fresh=sampleFoundryStaggered(tileUV-sink*vec2(.028,.052))
-             * foundryCoverage(surfaceUV,progress);
-    fresh.rgb*=1.-.45*sink;
-    return fresh+existing*(1.-fresh.a);
+    vec4 ink = sampleFoundryStaggered(tileUV) * clamp(progress, 0., 1.);
+    return ink + existing * (1. - ink.a);
 }

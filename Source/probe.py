@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offscreen desktop GL test for the Foundry shaders. Run with --help for options.
 Linux + libEGL + libGL (Mesa llvmpipe works), Python 3, numpy, Pillow.
-The optional input PNG is the unflipped RGB atlas as loaded by Recoil.
+The optional input PNG is the unflipped RGB or RGBA atlas as loaded by Recoil.
 """
 import argparse, ctypes as C, math, os
 from pathlib import Path
@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 ap = argparse.ArgumentParser(description=__doc__)
-ap.add_argument('atlas', type=Path, nargs='?', help='Foundry-RGB.png, or omit to use a test pattern')
+ap.add_argument('atlas', type=Path, nargs='?', help='RGB or RGBA atlas, or omit to use a test pattern')
 ap.add_argument('--dir', type=Path, default=Path(__file__).resolve().parents[1] / 'LuaUI' / 'Foundry',
                 help='folder containing Window.vert, Window.frag, Foundry.glsl')
 ap.add_argument('--out', type=Path, default=Path('proof.png'))
@@ -24,9 +24,9 @@ ap.add_argument('--depth', type=float, default=.26)
 ap.add_argument('--tiles', type=float, default=1)
 ap.add_argument('--triangle', action='store_true')
 ap.add_argument('--debug', action='store_true', help='render the size mask')
-ap.add_argument('--check', action='store_true', help='also assert near/far debug colors for a square')
-ap.add_argument('--layers', action='store_true')
-ap.add_argument('--progress', type=float, default=1.0)
+ap.add_argument('--check', action='store_true', help='check size gating, progress independence and atlas mapping')
+ap.add_argument('--layers', action='store_true', help='show the steel bed through RGBA openings')
+ap.add_argument('--progress', type=float, default=1.0, help='housing gauge and wall light level (0–1)')
 ap.add_argument('--movie', type=Path, help='optional 8 s H.264 loop with a periodic camera')
 ap.add_argument('--fps', type=int, default=36, choices=[18,24,30,36,48,60])
 a = ap.parse_args()
@@ -131,7 +131,7 @@ gl('PixelStorei',[U,I],0x0d05,1)
 check_gl()
 
 def unit(x): return x/np.linalg.norm(x)
-def render(coverage,yaw,tilt,skew,triangle,debug):
+def render(coverage,yaw,tilt,skew,triangle,debug,*,progress=a.progress,depth=a.depth,tiles=a.tiles):
     # Same world axes as the Recoil example, camera up points toward -Z.
     u,v=np.array([1.,0.,0.]),np.array([skew,0.,1.])
     origin=-(u+v)/2
@@ -163,12 +163,12 @@ def render(coverage,yaw,tilt,skew,triangle,debug):
     f=(a.time%8)*18
     uniform('foundryStep',int(f),(int(f)+1)%144,f%1)
     uniform('uThreshold',a.threshold)
-    uniform('uDepth',a.depth)
+    uniform('uDepth',depth)
     uniform('uTriangle',float(triangle))
-    uniform('uTiles',a.tiles)
+    uniform('uTiles',tiles)
     uniform('uDebug',float(debug))
     uniform('uColor',.34,.39,.44)
-    uniform('uConstruction',a.progress)
+    uniform('uConstruction',progress)
     uniform('uLayered',int(a.layers))
     gl('Clear',[U],0x4000)
     gl('DrawArrays',[U,I,I],4,0,6)
@@ -189,13 +189,45 @@ if a.check:
         assert int(color[expected]) > int(color[1-expected])+16, 'unexpected debug color'
     print('Near/far threshold checks passed')
 
+    # Force an axial view with no parallax. In the clear part of the window
+    # the assembly is identical at every unit progress. The housing can vary.
+    pitch=rgb.shape[0]//12
+    side=320 if pitch==328 else 160
+    pad=(pitch-side)//2
+    width=side/(1.-2.*.045)
+    native=N%2==0 and 1.26*a.threshold<width<=N
+    coverage=width/N if native else .9
+    def center(progress):
+        frame=render(coverage,0,0,0,False,False,progress=progress,depth=0.,tiles=1.)
+        half=side//4 if native else N//5
+        crop=slice(N//2-half,N//2+half)
+        return frame[crop,crop]
+    fixed=center(0.)
+    assert np.array_equal(fixed,center(1.)), 'unit progress changes the assembly'
+    print('Progress independence passed')
+    if native:
+        # Compare opaque texels directly at 1:1, excluding the rim shadow.
+        def patch(index):
+            y,x=divmod(index%144,12)
+            y,x=y*pitch+pad+side//4,x*pitch+pad+side//4
+            return rgb[y:y+side//2,x:x+side//2]
+        f=(a.time%8)*18
+        left,right=patch(int(f)),patch(int(f)+1)
+        ref=(left[:,:,:3]*(1-f%1)+right[:,:,:3]*(f%1))*[.994,.997,1.]
+        error=np.abs(ref-fixed)
+        if rgb.shape[-1]==4:
+            error=error[(left[:,:,3]==255)&(right[:,:,3]==255)]
+        if error.size:
+            assert error.max()<=2., f'opaque texel mismatch up to {error.max():.2f}'
+            print('Source-frame mapping passed on',error.size//3,'opaque texels')
+
 if a.movie:
     import subprocess
     if N % 2:
         raise ValueError('H.264 output needs an even --size')
     period=8*a.fps
     def draw_at(i):
-        # The camera and both work fronts must share the same true period.
+        # The camera and the entire baked assembly share one period.
         a.time=i/a.fps
         phi=2*math.pi*(i%period)/period
         return render(a.coverage,a.yaw+7*math.sin(phi),
