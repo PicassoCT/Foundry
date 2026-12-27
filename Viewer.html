@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Foundry · Nanotech assembly</title>
+<style>
+:root{
+  color-scheme:dark;--ink:#eef1ed;--muted:#93a1a6;--line:#323b40;--bg:#101417;
+  --amber:#ffb44c;--cyan:#84e4e0;--mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --stage:min(100vh - 166px,100vw - 424px,900px)
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.35 system-ui,sans-serif;min-height:100vh;min-height:100svh;display:grid;grid-template-columns:minmax(0,1fr);align-items:center}
+main{width:min(calc(100% - 68px),calc(max(492px,var(--stage)) + 356px),1256px);margin:24px auto}
+header,footer,.row,.brand,.transport,.switch,.formats{display:flex;align-items:center}
+header,footer,.row{justify-content:space-between}
+header{margin-bottom:24px}
+.brand{gap:13px}
+.brand svg{height:36px;width:36px;color:var(--amber)}
+h1{font-size:clamp(22px,2.1vw,30px);letter-spacing:.085em;line-height:1;margin:0;font-weight:840}
+.sub{font-size:14px;color:#b1bbbf;border-left:1px solid #495158;padding:2px 0 2px 18px;margin-left:4px}
+.stats,.label,.format,.count,.stamp,footer{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.stats,.label,.format{font-size:12px;letter-spacing:.09em;text-transform:uppercase;font-weight:600}
+.stats{color:var(--muted);display:flex;align-items:center;gap:14px}
+.stats b{font-weight:500;color:var(--ink)}
+.stats i{height:3px;width:3px;background:#627075}
+.workspace{display:grid;grid-template-columns:1fr 320px;gap:36px;align-items:center}
+.view{position:relative;isolation:isolate;width:100%;aspect-ratio:1;background:#080b0c}
+canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+.view[data-bg=grid]{background:conic-gradient(#4c545b 25%,#333a42 0 50%,#4c545b 0 75%,#333a42 0) 0/24px 24px}
+.view[data-bg=slate]{background:#1b344c}
+.view[data-bg=sand]{background:#c9ae89}
+.view[data-bg=white]{background:#e5e9e9}
+.view[data-bg=black]{background:#000}
+.pin{position:absolute;height:10px;width:10px;display:block;border:0 solid #7d8c8f;pointer-events:none}
+.pin:nth-of-type(1){top:-6px;left:-6px;border-width:1px 0 0 1px}
+.pin:nth-of-type(2){top:-6px;right:-6px;border-width:1px 1px 0 0}
+.pin:nth-of-type(3){bottom:-6px;left:-6px;border-width:0 0 1px 1px}
+.pin:nth-of-type(4){bottom:-6px;right:-6px;border-width:0 1px 1px 0}
+#notice{position:absolute;inset:0;padding:24px;background:#0a0e10;color:#d0dadd;font-size:14px;display:grid;place-content:center;text-align:center;overflow-wrap:anywhere}
+#notice[hidden]{display:none}
+aside{min-width:0}
+section{padding:18px 0 20px;border-top:1px solid var(--line)}
+section:first-child{padding-top:0;border-top:0}
+section:last-child{padding-bottom:0}
+.label,.format{color:var(--muted)}
+.format{color:var(--cyan);letter-spacing:.04em}
+.count{font-size:32px;font-weight:600;letter-spacing:-.05em;line-height:1.1}
+.count small{font-size:16px;letter-spacing:-.02em;color:var(--muted);font-weight:400}
+.stamp{font-size:15px;color:#c5ced1}
+.readout{align-items:baseline;margin-top:8px}
+#state{display:flex;gap:8px;align-items:center;color:var(--cyan)}
+#state:before{content:"";width:6px;height:6px;background:currentColor;border-radius:100%}
+#state.paused{color:var(--muted)}
+[hidden]{display:none!important}
+#layers{margin-top:14px}
+#modes button{font-size:13px}
+button,input{font:inherit;cursor:pointer;touch-action:manipulation;accent-color:var(--amber);margin:0;-webkit-tap-highlight-color:transparent}
+button{color:#c3cdd0;border:1px solid var(--line);border-radius:5px;background:#1a2024;height:39px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:550;white-space:nowrap;transition:background .1s,color .1s,border-color .1s}
+button svg{width:17px;height:17px;flex-shrink:0;fill:currentColor}
+button:hover{color:white;background:#2c3539}
+button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+button[aria-pressed=true]{color:var(--amber);background:#352b1e;border-color:#946a31}
+.track{margin:5px 0 14px;position:relative}
+.track:after{content:"";display:block;height:4px;margin:0 6px;background:repeating-linear-gradient(to right,#526069 0 1px,transparent 1px 6.25%);border-right:1px solid #526069}
+input[type=range]{appearance:none;-webkit-appearance:none;display:block;height:26px;width:100%;padding:0;border:0;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:linear-gradient(to right,var(--amber) var(--pct),#384147 var(--pct));border-radius:2px}
+input[type=range]::-moz-range-track{height:4px;background:linear-gradient(to right,var(--amber) var(--pct),#384147 var(--pct));border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:16px;margin-top:-6px;background:var(--amber);border-radius:2px;border:2px solid var(--bg)}
+input[type=range]::-moz-range-thumb{width:8px;height:12px;background:var(--amber);border-radius:2px;border:2px solid var(--bg)}
+.transport,.switch{gap:6px}
+.transport button{height:44px;width:52px}
+#play{flex:1;background:var(--amber);color:#17120c;border-color:transparent;font-weight:700}
+#play:hover{background:#ffcb78}
+#play[data-playing=true] .start,#play[data-playing=false] .stop{display:none}
+.switch{margin-top:10px}
+.switch button{flex:1;min-width:0}
+#speeds button{font:14px var(--mono);height:34px}
+#tiles svg{width:16px;height:16px}
+.background{margin-top:21px}
+#swatches{display:flex;gap:9px}
+#swatches button{height:26px;width:26px;border-radius:4px;border:1px solid #505961;background:var(--swatch);position:relative}
+#swatches button[aria-pressed=true]{outline:2px solid var(--amber);outline-offset:2px}
+#swatches button:hover{border-color:white}
+#swatches button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+footer{color:var(--muted);font-size:12px;border-top:1px solid var(--line);margin-top:24px;padding-top:15px;gap:16px}
+kbd{font:inherit;color:#cad2d4}
+kbd+span{margin-right:16px}
+@media(min-width:881px) and (max-height:680px){
+  main{margin:15px auto}header{margin-bottom:18px}footer{margin-top:17px;padding-top:10px}
+  section{padding:15px 0 17px}
+}
+@media(max-width:880px){
+  body{align-items:start}
+  main{width:min(calc(100% - 40px),610px);margin:20px auto}
+  .workspace{grid-template-columns:1fr;gap:22px}
+  header{margin-bottom:21px}.brand{gap:8px}.brand svg{width:29px;height:29px}
+  .sub,.shortcuts{display:none}
+  .stats{gap:8px;letter-spacing:.03em;font-size:11px}
+  aside{display:block}
+  section{padding:17px 0}
+  .readout{margin-top:4px}.count{font-size:26px}.stamp{font-size:14px}
+  #tiles button{gap:5px}
+  #tiles svg{height:13px;width:13px}
+  #tiles button,#speeds button{height:38px}
+  .background{margin-top:17px}
+  #swatches{gap:14px}#swatches button{height:30px;width:30px}
+  footer{font-size:11px;justify-content:center}
+}
+@media(max-width:535px){
+  .transport button{width:58px}.track{margin:2px 0 12px}
+  .stats span:last-child,.stats i:last-of-type{display:none}
+  #tiles button{gap:10px}
+}
+@media(max-width:360px){.brand svg{height:24px;width:24px}h1{font-size:18px}.stats{font-size:10px}.label,.format{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <path d="M20 1 37 10.5 31.7 13.5 20 7 8.3 13.5 3 10.5Z M3 14.5 8.3 17.5V26L18 31.5V38L3 29.5Z M37 14.5 31.7 17.5V26L22 31.5V38L37 29.5Z" fill="currentColor"/>
+        <path d="m20 11 8 4.5-8 4.5-8-4.5Z M12 18.5l6.5 3.7v6L12 24.5Z M28 18.5l-6.5 3.7v6l6.5-3.7Z" fill="currentColor"/>
+      </svg>
+      <h1>FOUNDRY</h1><span class="sub">Nanotech assembly</span>
+    </div>
+    <div class="stats"><span><b>144</b> frames</span><i></i><span><b>18</b> fps</span><i></i><span><b>8</b> s loop</span></div>
+  </header>
+  <div class="workspace">
+    <div id="view" class="view">
+      <canvas id="output" width="640" height="640" aria-label="Looping nanotech assembly animation"></canvas>
+      <i class="pin"></i><i class="pin"></i><i class="pin"></i><i class="pin"></i>
+      <div id="notice" role="status">Loading atlas…</div>
+    </div>
+    <aside aria-label="Animation controls">
+      <section>
+        <div class="row label"><span>Frame</span><span id="state">Playing</span></div>
+        <div class="row readout">
+          <div class="count"><span id="number">000</span><small> / 143</small></div>
+          <div class="stamp"><span id="time">0.00</span> s</div>
+        </div>
+        <div class="track"><input type="range" min="0" max="143" step="1" value="0" id="scrub" aria-label="Frame index"></div>
+        <div class="transport">
+          <button id="prev" title="Previous frame (←)" aria-label="Previous frame"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h2.5v14H3zm3 7 11 7V3z"/></svg></button>
+          <button id="play" data-playing="true" title="Play or pause (Space)">
+            <svg class="stop" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3h4v14h-4zm7 0h4v14h-4z"/></svg>
+            <svg class="start" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 2v16l13-8z"/></svg>
+            <span>Pause</span>
+          </button>
+          <button id="next" title="Next frame (→)" aria-label="Next frame"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 3h-2.5v14H17zm-3 7L3 17V3z"/></svg></button>
+        </div>
+        <div id="speeds" class="switch" role="group" aria-label="Playback speed">
+          <button data-value="0.25">0.25×</button><button data-value="0.5">0.5×</button><button data-value="1" aria-pressed="true">1×</button><button data-value="2">2×</button>
+        </div>
+      </section>
+      <section>
+        <div class="row"><span class="label">Staggered tiling</span><span class="format" id="dimensions">320 × 320</span></div>
+        <div class="switch" id="tiles" role="group" aria-label="Tile count">
+          <button data-value="1" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="1"/></svg>1 × 1</button>
+          <button data-value="2"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M0 0h7v7H0zM9 0h7v7H9zM0 9h7v7H0zM9 9h7v7H9z"/></svg>2 × 2</button>
+          <button data-value="3"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M0 0h4v4H0zM6 0h4v4H6zM12 0h4v4h-4zM0 6h4v4H0zM6 6h4v4H6zM12 6h4v4h-4zM0 12h4v4H0zM6 12h4v4H6zM12 12h4v4h-4z"/></svg>3 × 3</button>
+        </div>
+      </section>
+      <section>
+        <div class="row"><span class="label">Texture</span><span class="format" id="format">RGB</span></div>
+        <div class="switch" id="modes" role="group" aria-label="Atlas">
+          <button data-value="RGB" aria-pressed="true">Opaque</button><button data-value="RGBA">Overlay</button><button data-value="Layered">Layered</button>
+        </div>
+        <div id="layers" hidden>
+          <div class="row"><label for="progress" class="label">Build progress</label><span id="built" class="format">65%</span></div>
+          <input type="range" min="0" max="100" step="1" value="65" id="progress" style="--pct:65%">
+        </div>
+        <div class="row background" id="backdrop">
+          <span class="label">Backdrop</span>
+          <div id="swatches" role="group" aria-label="Show transparent atlas on a background">
+            <button data-value="grid" aria-label="Checkerboard" title="Checkerboard" style="--swatch:conic-gradient(#77838a 25%,#37424b 0 50%,#77838a 0 75%,#37424b 0) 0/12px 12px"></button>
+            <button data-value="black" aria-label="Black" title="Black" style="--swatch:#000"></button>
+            <button data-value="slate" aria-label="Blue" title="Blue" style="--swatch:#1b344c"></button>
+            <button data-value="sand" aria-label="Sand" title="Sand" style="--swatch:#c9ae89"></button>
+            <button data-value="white" aria-label="White" title="White" style="--swatch:#e5e9e9"></button>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </div>
+  <footer>
+    <span>12 × 12 atlas &nbsp;·&nbsp; 4 px wrap &nbsp;·&nbsp; 3936 × 3936 px</span>
+    <div class="shortcuts"><kbd>Space</kbd><span> play / pause</span><kbd>← →</kbd> step</div>
+  </footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const atlas = {columns:12, frames:144, fps:18, size:320, gutter:4};
+const pitch = atlas.size + atlas.gutter * 2;
+const canvas = $('output'), ctx = canvas.getContext('2d'), cache = new Map();
+let img, current = 'RGB', background = 'grid', tiles = 1;
+let position = 0, speed = 1, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+let last = performance.now(), painted = -1;
+let progress=65;
+function draw(force=false) {
+  const frame = Math.floor(position);
+  if (!force && painted === frame) return;
+  painted = frame;
+  $('number').textContent = String(frame).padStart(3,'0');
+  $('time').textContent = (frame/atlas.fps).toFixed(2);
+  $('scrub').value = frame;
+  $('scrub').style.setProperty('--pct',frame/(atlas.frames-1)*100+'%');
+  if (!img) return;
+
+  const size = canvas.width / tiles;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'low';
+  if(current==='Layered'){
+    ctx.save();
+    const w=canvas.width;
+    ctx.fillStyle='#192330';ctx.fillRect(0,0,w,w);
+    ctx.translate(w,0);
+    ctx.rotate(Math.PI/2);
+    ctx.filter='saturate(.25) brightness(.66)';
+    // A frozen, rotated older deck.
+    for(let j=0;j<tiles;j++) for(let i=0;i<tiles;i++)
+      ctx.drawImage(img,4*pitch+4,6*pitch+4,320,320,i*size,j*size,size,size);
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    for(let j=0;j<30;j++)for(let i=0;i<22;i++){
+      const n=i*.75487767+j*.56984029;
+      const threshold=(i+(30-j)*.66)/41.8+.1*(n-Math.floor(n))+.035;
+      if(progress*.0118>threshold)
+        ctx.rect(Math.floor(w*i/22),Math.floor(w*j/30),Math.ceil(w/22)+1,Math.ceil(w/30)+1);
+    }
+    ctx.clip();
+  }
+  for(let row=0; row<tiles; row++) for(let col=0; col<tiles; col++){
+    const now = (frame+36*((col+2*row+Math.floor(row*.5))%4))%144;
+    const x = now % atlas.columns * pitch + atlas.gutter;
+    const y = Math.floor(now/atlas.columns) * pitch + atlas.gutter;
+    ctx.drawImage(img,x,y,atlas.size,atlas.size,col*size,row*size,size,size);
+  }
+  if(current==="Layered")ctx.restore();
+}
+function resize(){
+  // Equal integral pixel widths keep every seam at an exact pixel boundary.
+  const side = Math.max(tiles,Math.round(Math.min(2160,canvas.clientWidth*devicePixelRatio)/tiles)*tiles);
+  if(canvas.width!==side) canvas.width=canvas.height=side;
+  draw(true);
+}
+function select(id,value){
+  for(const button of $(id).querySelectorAll('button')){
+    button.setAttribute('aria-pressed',String(button.dataset.value===String(value)));
+  }
+}
+async function setTexture(mode) {
+  current=mode;
+  $('format').textContent=mode;
+  $('view').dataset.bg=mode==='RGBA'? background : '';
+  select('modes',mode);
+  select('swatches',mode==='RGBA'? background : '');
+  img=null;
+  $('layers').hidden=mode!=='Layered';
+  $('backdrop').hidden=mode==='Layered';
+  const format=mode==='RGB'?'RGB':'RGBA';
+  const file='LuaUI/Foundry/Foundry-'+format+'.png';
+  $('notice').textContent='Loading atlas…'; $('notice').hidden=false;
+  if (!cache.has(format)){
+    cache.set(format,new Promise((resolve,reject)=>{
+      const texture=new Image();
+      texture.onload=()=>resolve(texture);
+      texture.onerror=()=>reject(new Error('Extract the complete pack. Unable to load '+file+'.'));
+      texture.src=file;
+    }));
+  }
+  try{
+    const texture=await cache.get(format);
+    if(current!==mode) return;
+    if(texture.naturalWidth!==pitch*atlas.columns || texture.naturalHeight!==pitch*atlas.frames/atlas.columns){
+      throw new Error('Expected a 3936 × 3936 atlas in '+file+'.');
+    }
+    img=texture;
+    last=performance.now();
+    draw(true);
+    $('notice').hidden=true;
+  }catch(error){
+    cache.delete(format);
+    if(current===mode) $('notice').textContent=error.message;
+  }
+}
+function setPlaying(value){
+  playing=value;
+  $('play').dataset.playing=String(value);
+  $('play').querySelector('span').textContent=value?'Pause':'Play';
+  $('state').textContent=value?'Playing':'Paused';
+  $('state').classList.toggle('paused',!value);
+  last=performance.now();
+}
+function seek(frame){
+  setPlaying(false);
+  position=(frame+atlas.frames)%atlas.frames;
+  draw();
+}
+function bind(id,handler) {
+  for(const button of $(id).querySelectorAll('button')){
+    button.onclick=()=>handler(button.dataset.value);
+  }
+}
+bind('tiles',value=>{
+  tiles=Number(value);select('tiles',value);
+  $('dimensions').textContent=(tiles*atlas.size)+' × '+(tiles*atlas.size);
+  resize();
+});
+bind('speeds',value=>{speed=Number(value);select('speeds',value);});
+bind('modes',setTexture);
+$('progress').oninput=e=>{
+  progress=Number(e.target.value);
+  $('built').textContent=progress+'%';
+  $('progress').style.setProperty('--pct',progress+'%');
+  draw(true);
+};
+bind('swatches',value=>{background=value;setTexture('RGBA');});
+$('scrub').oninput=e=>seek(Number(e.target.value));
+$('play').onclick=()=>setPlaying(!playing);
+$('prev').onclick=()=>seek(Math.floor(position)-1);
+$('next').onclick=()=>seek(Math.floor(position)+1);
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target===$('progress')) return;
+  if(e.code==='Space'){if(!e.repeat)setPlaying(!playing);}
+  else if(e.key==='ArrowRight')seek(Math.floor(position)+1);
+  else if(e.key==='ArrowLeft')seek(Math.floor(position)-1);
+  else if(e.key==='Home')seek(0);
+  else if(e.key==='End')seek(atlas.frames-1);
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('visibilitychange',()=>last=performance.now());
+function cycle(now){
+  if(playing && img && !document.hidden){
+    position=(position+Math.max(0,now-last)*speed*atlas.fps/1000)%atlas.frames;
+    draw();
+  }
+  last=now;
+  requestAnimationFrame(cycle);
+}
+setPlaying(playing);
+select('speeds',speed);select('tiles',tiles);
+resize();
+if(window.ResizeObserver)new ResizeObserver(resize).observe(canvas);
+window.addEventListener('resize',resize);
+setTexture(current);
+requestAnimationFrame(cycle);
+</script>
+</body>
+</html>

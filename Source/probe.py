@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Offscreen desktop GL test for the Foundry shaders. Run with --help for options.
+Linux + libEGL + libGL (Mesa llvmpipe works), Python 3, numpy, Pillow.
+The optional input PNG is the unflipped RGB atlas as loaded by Recoil.
+"""
+import argparse, ctypes as C, math, os
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+ap = argparse.ArgumentParser(description=__doc__)
+ap.add_argument('atlas', type=Path, nargs='?', help='Foundry-RGB.png, or omit to use a test pattern')
+ap.add_argument('--dir', type=Path, default=Path(__file__).resolve().parents[1] / 'LuaUI' / 'Foundry',
+                help='folder containing Window.vert, Window.frag, Foundry.glsl')
+ap.add_argument('--out', type=Path, default=Path('proof.png'))
+ap.add_argument('--size', type=int, default=900, help='square render size')
+ap.add_argument('--yaw', type=float, default=-27, help='degrees from normal toward the right')
+ap.add_argument('--tilt', type=float, default=23, help='degrees from normal toward the bottom')
+ap.add_argument('--coverage', type=float, default=.82, help='projected fraction of viewport')
+ap.add_argument('--skew', type=float, default=0, help='horizontal shift of the bottom edge in panel widths')
+ap.add_argument('--time', type=float, default=3, help='simulation seconds')
+ap.add_argument('--threshold', type=float, default=90, help='pixel span for opening a window')
+ap.add_argument('--depth', type=float, default=.26)
+ap.add_argument('--tiles', type=float, default=1)
+ap.add_argument('--triangle', action='store_true')
+ap.add_argument('--debug', action='store_true', help='render the size mask')
+ap.add_argument('--check', action='store_true', help='also assert near/far debug colors for a square')
+ap.add_argument('--layers', action='store_true')
+ap.add_argument('--progress', type=float, default=1.0)
+a = ap.parse_args()
+N = a.size
+
+# Bind just the entry points needed here. No OpenGL Python package is required.
+os.environ.setdefault('EGL_PLATFORM', 'surfaceless')
+E, G = C.CDLL('libEGL.so.1'), C.CDLL('libGL.so.1')
+P, I, U, F, S = C.c_void_p, C.c_int, C.c_uint, C.c_float, C.c_char_p
+def call(name, result, types, *args):
+    fn = getattr(E if name.startswith('egl') else G, name)
+    fn.restype, fn.argtypes = result, types
+    return fn(*args)
+
+def egl(name, types, *args, ptr=False):
+    val = call('egl'+name, P if ptr else U, types, *args)
+    if not val:
+        error = call('eglGetError', I, [])
+        raise RuntimeError(f'EGL {name} failed: 0x{error:x}')
+    return val
+
+def ints(*values):
+    return (I*(len(values)+1))(*values, 0x3038)
+
+d = egl('GetDisplay', [P], None, ptr=True)
+egl('Initialize', [P,P,P], d, None, None)
+egl('BindAPI', [U], 0x30a2)  # Desktop OpenGL
+conf, count = P(), I()
+attrs = ints(0x3033,1, 0x3040,8, 0x3024,8, 0x3023,8, 0x3022,8)
+egl('ChooseConfig', [P,P,P,I,P], d, attrs, C.byref(conf), 1, C.byref(count))
+assert count.value
+pb = egl('CreatePbufferSurface',[P,P,P],d,conf,ints(0x3057,N,0x3056,N),ptr=True)
+ctx = egl('CreateContext',[P,P,P,P],d,conf,None,ints(0x3098,3,0x30fb,3,0x30fd,1),ptr=True)
+egl('MakeCurrent',[P,P,P,P],d,pb,pb,ctx)
+def gl(name, types=(), *args, ret=None):
+    return call('gl'+name,ret,types,*args)
+print(' / '.join(gl('GetString',[U],p,ret=S).decode() for p in (0x1f01,0x1f02)))
+def check_gl():
+    err = gl('GetError',ret=U)
+    if err: raise RuntimeError(f'GL error 0x{err:x}')
+
+def status(kind, obj, param):
+    ok = I()
+    gl('Get'+kind+'iv',[U,U,P],obj,param,C.byref(ok))
+    if not ok.value:
+        text = C.create_string_buffer(16384)
+        gl('Get'+kind+'InfoLog',[U,I,P,P],obj,len(text),None,text)
+        raise RuntimeError(text.value.decode())
+
+program = gl('CreateProgram',ret=U)
+for fn, ty in [('Window.vert',0x8b31), ('Window.frag',0x8b30)]:
+    src = (a.dir/fn).read_bytes().replace(b'/*FOUNDRY*/',(a.dir/'Foundry.glsl').read_bytes())
+    shader = gl('CreateShader',[U],ty,ret=U)
+    gl('ShaderSource',[U,I,P,P],shader,1,C.byref(S(src)),None)
+    gl('CompileShader',[U],shader)
+    status('Shader',shader,0x8b81)
+    gl('AttachShader',[U,U],program,shader)
+    gl('DeleteShader',[U],shader)
+gl('LinkProgram',[U],program)
+status('Program',program,0x8b82)
+gl('UseProgram',[U],program)
+def loc(name):
+    return gl('GetUniformLocation',[U,S],program,name.encode(),ret=I)
+def uniform(name,*values):
+    gl(f'Uniform{len(values)}f',[I]+[F]*len(values),loc(name),*values)
+def bind(what,target=None):
+    obj = U()
+    gl('Gen'+what+'s',[I,P],1,C.byref(obj))
+    if target is None: gl('Bind'+what,[U],obj)
+    else: gl('Bind'+what,[U,U],target,obj)
+
+bind('VertexArray')
+bind('Buffer',0x8892)
+verts = np.array([0,0,1,0,1,1, 0,0,1,1,0,1],np.float32)
+gl('BufferData',[U,C.c_ssize_t,P,U],0x8892,verts.nbytes,verts.ctypes.data,0x88e4)
+gl('EnableVertexAttribArray',[U],0)
+gl('VertexAttribPointer',[U,I,U,U,I,P],0,2,0x1406,0,0,None)
+if a.atlas:
+    with Image.open(a.atlas) as im:
+        if im.size not in [(3936,3936),(1968,1968)] or im.mode not in ['RGB','RGBA']:
+            raise ValueError(f'Expected 3936x3936 or 1968x1968 RGB(A), got {im.size} {im.mode}')
+        rgb = np.asarray(im)
+else:
+    # Top left cyan, bottom right orange. Four wrapped pixels on each side.
+    yy,xx=np.mgrid[-4:324,-4:324] % 320
+    grid=(xx%32<2) | (yy%32<2)
+    cell = np.full((328,328,3),[18,31,42],dtype=np.uint8)
+    cell[grid]=[78,105,117]
+    cell[(xx-85)**2+(yy-85)**2 < 48**2]=[37,226,240]
+    cell[(abs(xx-236)<40) & (abs(yy-236)<40)]=[255,139,47]
+    rgb=np.tile(cell,(12,12,1))
+rgb=np.ascontiguousarray(rgb)
+bind('Texture',0x0de1)
+fmt=0x1907 if rgb.shape[-1]==3 else 0x1908
+gl('TexImage2D',[U,I,I,I,I,I,U,U,P],0x0de1,0,fmt,rgb.shape[1],rgb.shape[0],0,fmt,0x1401,rgb.ctypes.data)
+gl('GenerateMipmap',[U],0x0de1)
+gl('TexParameteri',[U,U,I],0x0de1,0x2801,0x2703)
+gl('Uniform1i',[I,I],loc('foundryAtlas'),0)
+gl('Viewport',[I]*4,0,0,N,N)
+gl('ClearColor',[F]*4,.032,.050,.073,1.)
+gl('PixelStorei',[U,I],0x0d05,1)
+check_gl()
+
+def unit(x): return x/np.linalg.norm(x)
+def render(coverage,yaw,tilt,skew,triangle,debug):
+    # Same world axes as the Recoil example, camera up points toward -Z.
+    u,v=np.array([1.,0.,0.]),np.array([skew,0.,1.])
+    origin=-(u+v)/2
+    normal=unit(np.array([math.tan(math.radians(yaw)),1.,math.tan(math.radians(tilt))]))
+    right=unit(np.cross(-normal,[0,0,-1]))
+    up=np.cross(normal,right)
+    # Vary distance while holding the FOV fixed. Fit the quad to the target extent.
+    points=np.array([origin,origin+u,origin+v,origin+u+v])
+    focal=1/math.tan(math.radians(16))
+    lo,hi=np.max(points@normal)+.05,1e5
+    for _ in range(50):
+        dist=(lo+hi)/2
+        proj=focal*(points@np.stack([right,up]).T)/(dist-points@normal)[:,None]
+        if np.max(np.ptp(proj,axis=0)) > 2*coverage: lo=dist
+        else: hi=dist
+    eye=normal*dist
+    vp=np.eye(4)
+    vp[0,:3],vp[1,:3],vp[2,:3],vp[3,:3]=focal*right,focal*up,-normal,-normal
+    vp[2,3],vp[3,3]=dist-.2,dist
+    vp[:2]-=np.outer((np.max(proj,axis=0)+np.min(proj,axis=0))/2,vp[3])
+    mat=np.ascontiguousarray(vp.T,dtype=np.float32)
+    gl('UniformMatrix4fv',[I,I,U,P],loc('uVP'),1,0,mat.ctypes.data)
+    uniform('uOrigin',*origin)
+    uniform('uAxisU',*u)
+    uniform('uAxisV',*v)
+    uniform('uEye',*eye)
+    uniform('uViewport',N,N)
+    uniform('uTime',a.time)
+    f=(a.time%8)*18
+    uniform('foundryStep',int(f),(int(f)+1)%144,f%1)
+    uniform('uThreshold',a.threshold)
+    uniform('uDepth',a.depth)
+    uniform('uTriangle',float(triangle))
+    uniform('uTiles',a.tiles)
+    uniform('uDebug',float(debug))
+    uniform('uColor',.34,.39,.44)
+    uniform('uConstruction',a.progress)
+    uniform('uLayered',int(a.layers))
+    gl('Clear',[U],0x4000)
+    gl('DrawArrays',[U,I,I],4,0,6)
+    result=np.empty((N,N,3),dtype=np.uint8)
+    gl('ReadPixels',[I,I,I,I,U,U,P],0,0,N,N,0x1907,0x1401,result.ctypes.data)
+    check_gl()
+    return result[::-1]
+
+result=render(a.coverage,a.yaw,a.tilt,a.skew,a.triangle,a.debug)
+Image.fromarray(result).save(a.out)
+print('Wrote',a.out)
+if a.check:
+    if not 10<=a.threshold<N/2: raise ValueError('For --check use 10 <= threshold < size/2')
+    for span,expected in [(a.threshold*.45,0),(a.threshold*1.8,1)]:
+        frame=render(span/N,0,0,0,False,True)
+        color=frame[N//2,N//2]
+        print(f'{span:.1f} px, threshold {a.threshold}, debug RGB',*color)
+        assert int(color[expected]) > int(color[1-expected])+16, 'unexpected debug color'
+    print('Near/far threshold checks passed')
