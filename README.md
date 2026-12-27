@@ -2,7 +2,7 @@
 
 A looping nanotech construction effect for Recoil games. All machinery and swarms are rendered into a flipbook. The game controls playback, the amount of completed construction and the surface it occupies.
 
-[Watch the eight-second loop](Preview/Foundry-Loop.mp4) · [See the window shader](Preview/Window.png) · [See a triangular face](Preview/Triangle.png)
+[Watch the eight-second loop](Preview/Foundry-Loop.mp4) · [Watch the layered window](Preview/Foundry-Interior.mp4) · [Window still](Preview/Window.png) · [See a triangular face](Preview/Triangle.png)
 
 ![Hexagonal robots assemble a panel while a second swarm lays the structure over an older deck.](Preview/Foundry.png)
 
