@@ -29,7 +29,7 @@ h1{font-size:clamp(22px,2.1vw,30px);letter-spacing:.085em;line-height:1;margin:0
 .view{position:relative;isolation:isolate;width:100%;aspect-ratio:1;background:#080b0c}
 canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
 .view[data-bg=grid]{background:conic-gradient(#4c545b 25%,#333a42 0 50%,#4c545b 0 75%,#333a42 0) 0/24px 24px}
-.view[data-bg=slate]{background:#1b344c}
+.view[data-bg=slate]{background:#172737}
 .view[data-bg=sand]{background:#c9ae89}
 .view[data-bg=white]{background:#e5e9e9}
 .view[data-bg=black]{background:#000}
@@ -168,8 +168,8 @@ kbd+span{margin-right:16px}
         <div id="speeds" class="switch" role="group" aria-label="Playback speed">
           <button data-value="0.25">0.25×</button><button data-value="0.5">0.5×</button><button data-value="1" aria-pressed="true">1×</button><button data-value="2">2×</button>
         </div>
-        <button id="advance" title="Pause and follow the same machine one generation later (G)">
-          <span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h2v7a3 3 0 0 0 3 3h6.2L11 10.3l1.4-1.4 5.6 5.6-5.6 5.5-1.4-1.4 3.2-3.1H8a5 5 0 0 1-5-5Z"/></svg>Next generation</span>
+        <button id="advance" title="Pause and skip four seconds (G)">
+          <span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3.5h2v7a3 3 0 0 0 3 3h6.2L11 10.3l1.4-1.4 5.6 5.6-5.6 5.5-1.4-1.4 3.2-3.1H8a5 5 0 0 1-5-5Z"/></svg>Skip ahead</span>
           <span class="stamp">+4.00 s</span>
         </button>
       </section>
@@ -192,16 +192,16 @@ kbd+span{margin-right:16px}
         </div>
       </section>
       <section>
-        <div class="row"><span class="label">Texture</span><span class="format" id="format">RGB</span></div>
+        <div class="row"><span class="label">Texture</span><span class="format" id="format">RGBA</span></div>
         <div class="switch" id="modes" role="group" aria-label="Atlas">
-          <button data-value="RGB" aria-pressed="true">Opaque</button><button data-value="RGBA">Transparent</button>
+          <button data-value="RGB">Opaque</button><button data-value="RGBA" aria-pressed="true">Transparent</button>
         </div>
         <div class="row background" id="backdrop" hidden>
           <span class="label">Backdrop</span>
           <div id="swatches" role="group" aria-label="Show transparent atlas on a background">
             <button data-value="grid" aria-label="Checkerboard" title="Checkerboard" style="--swatch:conic-gradient(#77838a 25%,#37424b 0 50%,#77838a 0 75%,#37424b 0) 0/12px 12px"></button>
             <button data-value="black" aria-label="Black" title="Black" style="--swatch:#000"></button>
-            <button data-value="slate" aria-label="Blue" title="Blue" style="--swatch:#1b344c"></button>
+            <button data-value="slate" aria-label="Blue" title="Blue" style="--swatch:#172737"></button>
             <button data-value="sand" aria-label="Sand" title="Sand" style="--swatch:#c9ae89"></button>
             <button data-value="white" aria-label="White" title="White" style="--swatch:#e5e9e9"></button>
           </div>
@@ -211,7 +211,7 @@ kbd+span{margin-right:16px}
   </div>
   <footer>
     <span>12 × 12 atlas &nbsp;·&nbsp; 4 px wrap &nbsp;·&nbsp; 3936 × 3936 px</span>
-    <div class="shortcuts"><kbd>Space</kbd><span> play / pause</span><kbd>← →</kbd><span> step</span><kbd>G</kbd> generation</div>
+    <div class="shortcuts"><kbd>Space</kbd><span> play / pause</span><kbd>← →</kbd><span> step</span><kbd>G</kbd> +4 s</div>
   </footer>
 </main>
 <script>
@@ -220,12 +220,12 @@ const $ = id => document.getElementById(id);
 const atlas = {columns:12, frames:144, fps:18, size:320, gutter:4};
 const pitch = atlas.size + atlas.gutter * 2;
 const canvas = $('output'), ctx = canvas.getContext('2d'), cache = new Map();
-let img, current = 'RGB', background = 'grid', tiles = 1;
+let img, current = 'RGBA', background = 'slate', tiles = 1;
 let position = 0, speed = 1, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let last = performance.now(), painted = -1;
 const duration=atlas.frames/atlas.fps;
 const surface=document.createElement('canvas'), deck=surface.getContext('2d');
-const pad=16, lean=.18;
+const pad=16, sweep=.83, lean=.17/sweep;
 let waves=true, spacing=Number($('spacing').value)/duration;
 let cachedFrame=-1, cachedImage;
 function blit(context,frame,col,row,size,margin=0){
@@ -248,18 +248,18 @@ function prepareSurface(frame){
   cachedFrame=frame;
 }
 // The wave is continuous over the entire panel, even with 3 × 3 atlas tiles.
-// age = fract(time + .23 - x + .18*(y-.5)). Translate parallel to the
+// age = fract(time - .021 - .83*x + .17*y). Translate parallel to the
 // guide, leaving age unchanged. All four strips share the same live image.
 function band(front,lo,hi){
-  const left=front-hi,right=front-lo;
+  const left=(front-hi)/sweep,right=(front-lo)/sweep;
   ctx.moveTo(left,0);ctx.lineTo(right,0);
   ctx.lineTo(right+lean,1);ctx.lineTo(left+lean,1);
   ctx.closePath();
 }
 function sheet(front,lo,hi,z0,z1){
-  if(front-hi>1 || front-lo+lean<0)return;
+  if(front-hi>sweep || front-lo+.17<0)return;
   const margin=pad/(tiles*atlas.size), drop=.038/tiles;
-  const slope=(z1-z0)/(hi-lo), delta=drop*slope;
+  const slope=(z1-z0)/(hi-lo), delta=drop*slope*sweep;
   const offset=drop*(z0+(front-lo)*slope);
   const overlap=.5/canvas.width;
   ctx.save();
@@ -268,6 +268,69 @@ function sheet(front,lo,hi,z0,z1){
   ctx.clip();
   ctx.transform(1-lean*delta,-delta,lean*lean*delta,1+lean*delta,lean*offset,offset);
   ctx.drawImage(surface,-margin,-margin,1+margin,1+margin);
+  ctx.restore();
+}
+// Hinged hexes are fixed to the deep sheet. Each gets one heat pulse
+// per descent. A later start at lower X reverses the local fold direction.
+function honeycomb(front){
+  const pitch=1/24,r=pitch/1.5,h=r*Math.sqrt(3),tau=2*Math.PI;
+  const fract=x=>x-Math.floor(x);
+  ctx.save();
+  ctx.beginPath();
+  for(let k=-1;k<=2;k++)band(front+k,spacing,1);
+  ctx.clip();
+  ctx.lineJoin='round';
+  function hex(x,y,rx,ry){
+    ctx.moveTo(x-rx,y);
+    ctx.lineTo(x-rx*.5,y-ry);ctx.lineTo(x+rx*.5,y-ry);
+    ctx.lineTo(x+rx,y);
+    ctx.lineTo(x+rx*.5,y+ry);ctx.lineTo(x-rx*.5,y+ry);
+    ctx.closePath();
+  }
+  const moving=[];
+  ctx.beginPath();
+  for(let i=0;i<=24;i++){
+    const x=i*pitch;
+    for(let j=-1;j*h<1+h;j++){
+      const y=(j+.5*(i%2))*h;
+      const age=fract(front-sweep*x+.17*y);
+      if(age<=spacing)continue;
+      const w=(age-spacing)/(1-spacing);
+      const start=.10+.58*(1-fract(5*x+.27*Math.sin(tau*y)+.09*Math.sin(2*tau*y)-.16*y));
+      const hit=(w-start)/.265;
+      hex(x,y,r*.94,h*.47);
+      if(hit>0 && hit<1)moving.push([x,y,hit]);
+    }
+  }
+  // Even after the movement ends the recess and rim remain in the plate.
+  ctx.fillStyle='rgba(36,74,103,.15)';ctx.fill();
+  ctx.lineWidth=Math.max(.7/canvas.width,.0014);
+  ctx.strokeStyle='rgba(131,187,214,.34)';ctx.stroke();
+  for(const [x,y,hit] of moving){
+    const lift=Math.sin(hit*Math.PI), heat=lift*lift;
+    const cool=Math.max(0,Math.min(1,(hit-.45)*3.2));
+    const tone=(hot,cold)=>Math.round(hot+(cold-hot)*cool);
+    const metal='rgb('+tone(255,66)+','+tone(139,214)+','+tone(40,255)+')';
+    ctx.globalAlpha=lift;
+    // The amber underside is exposed only as the lid leaves its seat.
+    ctx.beginPath();hex(x,y,r*.93,h*.465);
+    ctx.fillStyle='rgba(5,13,22,.58)';ctx.fill();
+    ctx.strokeStyle=metal;ctx.lineWidth=.0021;ctx.stroke();
+    const left=x-r*.90, rx=r*.90*(1-.64*heat);
+    const dy=.006*lift, cx=left+rx;
+    ctx.beginPath();
+    ctx.moveTo(cx+rx*.5,y-h*.45-dy);ctx.lineTo(x+r*.45,y-h*.45);
+    ctx.lineTo(x+r*.90,y);ctx.lineTo(x+r*.45,y+h*.45);
+    ctx.lineTo(cx+rx*.5,y+h*.45-dy);ctx.lineTo(cx+rx,y-dy);ctx.closePath();
+    ctx.globalAlpha=heat*.70;ctx.fillStyle=metal;ctx.fill();
+    ctx.beginPath();hex(cx,y-dy,rx,h*.45);
+    ctx.globalAlpha=lift;ctx.fillStyle='rgba(29,52,74,.86)';ctx.fill();
+    ctx.strokeStyle=metal;ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx+rx*.5,y-h*.44-dy);ctx.lineTo(cx+rx,y-dy);ctx.lineTo(cx+rx*.5,y+h*.44-dy);
+    ctx.strokeStyle=cool>.55?'#c3faff':'#ffe6a3';ctx.lineWidth=.003;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 function grilles(front){
@@ -285,8 +348,8 @@ function grilles(front){
     const x=i*l,y=j*h;
     // Unwrap inside the uncovered area so both edges of a partially covered
     // cell always use a continuous shutter position.
-    const age=(front-x-l*.5+lean*(y+h*.5)+1.84)%1+.16;
-    const lead=(l+lean*h)*.5;
+    const age=(front-sweep*(x+l*.5)+.17*(y+h*.5)+1.84)%1+.16;
+    const lead=sweep*(l+lean*h)*.5;
     if(age<spacing-lead || age>1+lead)continue;
     ctx.moveTo(x,y);ctx.lineTo(x+l,y+h);
     ctx.moveTo(x,y+h);ctx.lineTo(x+l,y);
@@ -336,9 +399,38 @@ function rail(x,time,dir){
   }
   ctx.restore();
 }
+// Separate bridge crossing both guide rails. An adjoining panel receives
+// the carriage as it runs off the right edge, even during the loop seam.
+function gantry(time){
+  ctx.save();
+  ctx.translate(0,.146);
+  const half=.028;
+  ctx.fillStyle='rgba(4,11,19,.41)';
+  ctx.fillRect(0,-half-.001,1,half*2+.018);
+  ctx.strokeStyle='#465c71';ctx.lineWidth=.006;
+  ctx.beginPath();ctx.moveTo(0,-half);
+  for(let i=1;i<=16;i++)ctx.lineTo(i/16,i%2?half:-half);
+  ctx.stroke();
+  for(const s of [-1,1]){
+    const y=s*half;
+    ctx.fillStyle='#192c3f';ctx.fillRect(0,y-.007,1,.016);
+    ctx.fillStyle='#98afc4';ctx.fillRect(0,y-.006,1,.012);
+    ctx.fillStyle='#c2d3e2';ctx.fillRect(0,y-.005,1,.003);
+    ctx.fillStyle='#f6a12c';
+    for(let i=0;i<8;i++)ctx.fillRect((i+.42)/8,y-.006,.02,.012);
+  }
+  for(const x of [time-1,time]){
+    if(x<-.032)continue;
+    ctx.fillStyle='#4b2f15';ctx.fillRect(x-.032,-.034,.064,.068);
+    ctx.fillStyle='#e07b18';ctx.fillRect(x-.031,-.032,.062,.060);
+    ctx.fillStyle='#ffae2d';ctx.fillRect(x-.030,-.024,.060,.047);
+    ctx.fillStyle='#ffca62';ctx.fillRect(x-.030,-.024,.060,.004);
+  }
+  ctx.restore();
+}
 function field(frame,time){
   prepareSurface(frame);
-  const front=time+.23-lean*.5,w=canvas.width,bend=.055;
+  const front=time-.021,w=canvas.width,bend=.055;
   ctx.save();
   ctx.scale(w,w);
   for(let k=-1;k<=2;k++){
@@ -353,9 +445,9 @@ function field(frame,time){
   ctx.globalCompositeOperation='source-atop';
   for(let k=-1;k<=2;k++){
     const x=front+k;
-    if(x-1>1 || x-spacing+lean<0)continue;
-    const width=(1-spacing)/(1+lean*lean);
-    const shade=ctx.createLinearGradient(x-spacing,0,x-spacing-width,lean*width);
+    if(x-1>sweep || x-spacing+.17<0)continue;
+    const width=(1-spacing)/(sweep*(1+lean*lean)), cyan=(x-spacing)/sweep;
+    const shade=ctx.createLinearGradient(cyan,0,cyan-width,lean*width);
     shade.addColorStop(0,'rgba(4,17,32,.68)');
     shade.addColorStop(.14,'rgba(4,17,32,.36)');
     shade.addColorStop(.91,'rgba(4,17,32,.36)');
@@ -364,11 +456,13 @@ function field(frame,time){
     ctx.beginPath();band(x,spacing,1);ctx.fill();
   }
   ctx.restore();
+  honeycomb(front);
   grilles(front);
   for(let k=-1;k<=2;k++){
-    rail(front+k,time,1);
-    rail(front+k-spacing,time,-1);
+    rail((front+k)/sweep,time,1);
+    rail((front+k-spacing)/sweep,time,-1);
   }
+  gantry(time);
   ctx.restore();
 }
 function draw(force=false) {
@@ -482,16 +576,15 @@ $('scrub').oninput=e=>seek(Number(e.target.value));
 $('play').onclick=()=>setPlaying(!playing);
 $('prev').onclick=()=>seek(Math.floor(position)-1);
 $('next').onclick=()=>seek(Math.floor(position)+1);
-// The same physical assembly is now one station deeper. A second jump
-// returns to the same phase of the repeating two-generation sequence.
-function nextGeneration(){seek(Math.floor(position)+atlas.frames/2);}
-$('advance').onclick=nextGeneration;
+// A second half-cycle jump returns to the original frame.
+function skipAhead(){seek(Math.floor(position)+atlas.frames/2);}
+$('advance').onclick=skipAhead;
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||e.target===$('spacing'))return;
   if(e.code==='Space'){if(!e.repeat)setPlaying(!playing);}
   else if(e.key==='ArrowRight')seek(Math.floor(position)+1);
   else if(e.key==='ArrowLeft')seek(Math.floor(position)-1);
-  else if(e.key.toLowerCase()==='g'){if(!e.repeat)nextGeneration();}
+  else if(e.key.toLowerCase()==='g'){if(!e.repeat)skipAhead();}
   else if(e.key==='Home')seek(0);
   else if(e.key==='End')seek(atlas.frames-1);
   else return;

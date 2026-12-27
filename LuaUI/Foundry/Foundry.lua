@@ -50,4 +50,12 @@ function F.step(offsetSeconds, interpolate, seconds)
     return i % F.count, (i + 1) % F.count, interpolate and (f - i) or 0
 end
 
+-- Stable in Lua 5.1 and later. Pass a model polygon or panel ID, not
+-- the GPU triangle index. Adjacent triangles of a panel share one key.
+function F.variant(unitID, panelID)
+    local x = ((unitID or 0) % 65521) * 4051 + ((panelID or 0) % 65521) * 7919
+    x = x % 65521
+    return ((x * x + 37 * x + 101) % 65521 + 1) / 65535
+end
+
 return F

@@ -1,4 +1,6 @@
 #version 330 core
+flat in float panelVariant;
+#define FOUNDRY_VARIANT panelVariant
 /*FOUNDRY*/
 in vec2 faceUV;
 flat in float span;
@@ -8,7 +10,7 @@ flat in float invDiag;
 out vec4 fragColor;
 uniform float uTime,uTriangle,uDebug,uThreshold,uTiles;
 uniform vec3 uColor;
-uniform float uLayered, uConstruction, uWaveSeconds;
+uniform float uLayered, uConstruction, uWaveSeconds, uDetailedTriangle;
 
 float edge(vec2 p){
     vec2 ds=min(p,1.-p)*aspect;
@@ -81,16 +83,66 @@ vec3 bed(vec2 p,float aa){
     return c;
 }
 
+// An extra open truss above the operating level. Its shadow is offset on the floor.
+float bridge(vec2 q,float aa,out vec3 color){
+    float y=(q.y-.146)*aspect.y;
+    float x=q.x*aspect.x;
+    float rib=abs(y)-.028;
+    float diag=y-.056*(2.*stripe(x*8.)-.5);
+    float m=bar(rib,.006,aa);
+    float web=bar(diag,.0037,aa)*bar(y,.026,aa);
+    color=mix(steel*.5,steel*1.6,m);
+    color+=.19*bar(rib+.003,.0015,aa);
+    color=mix(color,amber,bar(stripe(x*8.),.08,.04)*m);
+    float loc=foundryCycle();
+    float cart=bar(x-loc*aspect.x,.032,aa)*bar(y,.034,aa);
+    // The limit at the right edge matches entry from the left.
+    cart=max(cart,bar(x-(loc-1.)*aspect.x,.032,aa)*bar(y,.034,aa));
+    cart=max(cart,bar(x-(loc+1.)*aspect.x,.032,aa)*bar(y,.034,aa));
+    color=mix(color,amber*(.48+.5*bar(y,.023,aa)),cart);
+    return max(cart,max(web,m));
+}
+// No texture samples or interior ray tests on small faces and isolated
+// triangles. Below the limit for resolving even a single rivet use paint.
+vec3 closedPanel(vec2 p,float d,float aa) {
+    if(span<6.)return uColor;
+    float detail=smoothstep(6.,26.,span);
+    vec2 grid=vec2(1.,1.73205081);
+    vec2 uv=(p-.5)*aspect*8.;
+    vec2 a=uv-grid*floor(uv/grid+.5);
+    vec2 b=uv-grid*(floor(uv/grid)+.5);
+    vec2 q=dot(a,a)<dot(b,b)?a:b;
+    vec2 cell=uv-q;
+    float hex=fnHex(q);
+    float w=clamp(aa*8.,.008,.18);
+    float shine=.90-.31*q.y-.15*q.x;
+    float bevel=fnBar(hex-.416,.026,w);
+    float rim=fnBar(hex-.357,.014,w);
+    float stud=fnBar(length(q),.062,w);
+    float core=fnBar(length(q),.027,w);
+    float phase=fract(foundryCycle()+.111*cell.x-.05*cell.y);
+    float warm=smoothstep(.04,.18,phase)*(1.-smoothstep(.18,.4,phase));
+    vec3 plate=uColor*shine+bevel*.18-rim*.065+stud*.16-core*.26;
+    plate+=mix(fnIce*.034,fnGold*.28,warm)*(.26+bevel+.51*stud);
+    plate=mix(fnDark,plate,1.-smoothstep(.448-w,.448+w,hex));
+    vec3 frame=uColor*(.68+bar(d-.018,.004,aa)*.83);
+    frame+=fnIce*.42*bar(d-.032,.002,aa);
+    plate=mix(frame,plate,smoothstep(.038-aa,.038+aa,d));
+    return mix(uColor,plate,detail);
+}
+
 void main(){
     vec2 p=faceUV;
     if(uTriangle>.5 && p.x+p.y>1.) discard;
     float threshold=max(1.,uThreshold);
-    float open=smoothstep(threshold,threshold*1.26,span);
+    float open=(uTriangle>.5 && uDetailedTriangle<.5)?0.:
+               smoothstep(threshold,threshold*1.26,span);
     if(uDebug>.5){fragColor=vec4(1.-open,open,0.,1.);return;}
-    // No texture lookups or interior shading below the face threshold.
-    if(open<=0.){fragColor=vec4(uColor,1.);return;}
     float aa=clamp(.65/max(span,1.),.0004,.007);
     float d=edge(p);
+    vec3 shell=uColor;
+    if(open<1.)shell=closedPanel(p,d,aa);
+    if(open<=0.){fragColor=vec4(shell,1.);return;}
     const float inset=.045;
     vec3 color=casing(p,d,aa);
     if(d>inset){
@@ -119,7 +171,7 @@ void main(){
         } else {
             vec2 plane=p+ray*level;
             float scale=max(uTiles,.25)/(1.-2.*inset);
-            vec2 tile=(plane-.5)*aspect*scale+.5-foundryDrop(sink);
+            vec2 tile=fnLayout((plane-.5)*aspect*scale+.5-foundryDrop(sink));
             float lod=clamp(log2(foundrySize*scale*(1.+level*viewLocal.z)/max(span,1.)),0.,2.);
             // A single frame pair contains incoming stock and older assemblies.
             vec4 pin=foundrySampleLod(tile,foundryStaggeredFrames(tile),lod);
@@ -132,11 +184,11 @@ void main(){
                 // Its transform and frame equal the cyan head's final pose.
                 if(pin.a<1. && sink<1. && hit.x>=.89){
                     vec2 prior=p+.89*ray;
-                    vec2 uv=(prior-.5)*aspect*scale+.5-foundryDrop(1.);
+                    vec2 uv=fnLayout((prior-.5)*aspect*scale+.5-foundryDrop(1.));
                     vec4 old=foundrySampleLod(uv,foundryStaggeredFrames(uv),lod);
                     float occ=smoothstep(inset,inset+.092,edge(prior));
                     old.rgb*=mix(vec3(.38,.47,.59),vec3(.994,.997,1.),occ);
-                    pin+=foundryBacking(old,scaffold,age,spacing,sink,seat,aa)*(1.-pin.a);
+                    pin+=foundryBacking(old,p,scaffold,age,spacing,sink,seat,aa)*(1.-pin.a);
                 }
             }
             color=pin.rgb;
@@ -150,9 +202,15 @@ void main(){
         if(layered && hit.x>.295){
             color=foundryFronts(vec4(color,1.),p,scaffold,age,spacing,aa).rgb;
         }
+        if(layered && hit.x>.25){
+            vec3 girder;
+            color*=1.-.32*bridge(p+ray*.59-vec2(.014,.045),.009,girder);
+            float opacity=bridge(p+.25*ray,aa,girder);
+            color=mix(color,girder,opacity*smoothstep(115.,175.,span));
+        }
         // The narrow strip of light is mounted on the lip.
         color+=led*.53*bar(d-inset-.003,.0014,aa);
         color*=.81+.19*smoothstep(inset,inset+.022,d);
     }
-    fragColor=vec4(mix(uColor,color,open),1.);
+    fragColor=vec4(mix(shell,color,open),1.);
 }

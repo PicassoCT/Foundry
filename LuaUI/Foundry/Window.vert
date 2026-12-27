@@ -2,6 +2,14 @@
 // The same face axes can instead be instanced vertex attributes.
 // Use UV = (0,0), (1,0), (0,1) and uTriangle=1 for triangle ABC.
 layout(location=0) in vec2 uv;
+// For batched panels repeat the same key on every vertex of a face.
+// For one draw per panel use the default uniform path.
+#ifdef FOUNDRY_VARIANT_ATTRIBUTE
+layout(location=1) in float faceVariant;
+#else
+uniform float uVariant;
+#endif
+flat out float panelVariant;
 uniform mat4 uVP;
 uniform vec3 uOrigin, uAxisU, uAxisV, uEye;
 uniform vec2 uViewport;
@@ -19,6 +27,11 @@ void main(){
     vec4 b=a+du,c=a+dv,d=a+du+dv;
     gl_Position=a+uv.x*du+uv.y*dv;
     faceUV=uv;
+#ifdef FOUNDRY_VARIANT_ATTRIBUTE
+    panelVariant=faceVariant;
+#else
+    panelVariant=uVariant;
+#endif
     vec2 p=pixel(a),q=pixel(b),r=pixel(c),s=pixel(d);
     float shortAltitude=wedge(q-p,r-p);
     float longest=max(length(q-p),length(r-p));

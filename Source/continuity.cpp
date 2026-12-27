@@ -1,70 +1,88 @@
 // Build beside foundry.cpp with g++ -O2 -std=gnu++17 -fopenmp continuity.cpp -o check
-// Test unwrapped time. This bypasses the production CLI's frame-index modulo.
+// Use unwrapped time so the CLI's wrapping cannot conceal a broken handoff.
 #define FOUNDRY_AUDIT
 #include "foundry.cpp"
 #include <cassert>
 
-static int visible(const Stage& g) {
- int count=0;
- for(auto& px:g.g) count+=px.part!=0;
- return count;
-}
-static void compare(const Stage& x,const Stage& y,int shift){
- // Rasterization may put a point on opposite sides of a triangle boundary
- // after tiny float changes. Reject any substantial ownership or pose jump.
+// Serial parity selects IDs 1..38 or 65..102. The last ID is the temporary
+// conductor and perimeter assembly, which covers worker 19 while clamped.
+struct Plate {
+ array<int,39> pixels{};
+ int area=0,workers=0;
+ f left=L,right=0,top=L,bottom=0;
+ Plate(const Stage& g,int serial){
+   const int offset=64*(serial&1);
+   for(int y=0;y<g.n;y++)for(int x=0;x<g.n;x++){
+     const auto& p=g.g[y*g.n+x];
+     const int id=p.part-offset;
+     if(id<1||id>38)continue;
+     if(!pixels[id]++ && id<=37)workers++;
+     area++;
+     // Project the visible samples back onto the workshop axes.
+     f u=(x+.5f)/g.scale+cam.x*p.z,v=(y+.5f)/g.scale+cam.y*p.z;
+     left=min(left,u);right=max(right,u);
+     top=min(top,v);bottom=max(bottom,v);
+   }
+ }
+ void intact(f age) const{
+   // Measurements at 640 samples. The worker field spans approximately
+   // 110 x 120 units before the frame extends and the workers spread out.
+   V center=cargoCenter(age);
+   assert(area>9000 && right-left>104 && bottom-top>104);
+   assert(abs((right+left)*.5f-center.x)<5 && abs((bottom+top)*.5f-center.y)<5);
+   for(int id=1;id<=37;id++)if(id!=19)assert(pixels[id]>10);
+   assert(pixels[19]>10 || pixels[38]>1000);
+ }
+};
+
+static void compare(const Stage& x,const Stage& y,bool nextLap){
  int wrong=0,paint=0;
  for(size_t i=0;i<x.g.size();i++){
-   auto& a=x.g[i]; auto& b=y.g[i];
+   const Pixel &a=x.g[i],&b=y.g[i];
+   if(!a.part&&!b.part)continue;
    int expected=a.part;
-   if(expected && shift)expected=1+((expected-1)^64);
+   if(nextLap && expected)expected=1+((expected-1)^64);
    if(expected!=b.part)wrong++;
-   if(expected||b.part){
-     if(abs(a.z-b.z)>.15f || (a.col-b.col).len()>5.f)paint++;
-   }
+   if(abs(a.z-b.z)>.15f || (a.col-b.col).len()>5.f)paint++;
  }
- assert(wrong*1000 < int(x.g.size()));
- assert(paint*1000 < int(x.g.size())*2);
+ // Allow minor subpixel edge changes from single-precision time.
+ assert(wrong*1000<int(x.g.size()));
+ assert(paint*1000<int(x.g.size())*2);
 }
+
 int main(){
- for(int lane=0;lane<3;lane++)for(int serial:{0,1}){
-   auto timeAt=[&](f age){return 4*(age+serial-.54f+lane/3.f);};
-   for(f age:{0.f,.001f,2.999f,3.f}){
-     // No other machine or relay may mask a bad birth/retirement.
-     Stage g(1280,timeAt(age));g.base();g.services();g.machine(lane,serial,age);
-     assert(!visible(g));
-   }
-   for(f age:{1.f,2.f}){
-     constexpr f eps=.00001f;
-     Stage x(640,timeAt(age-eps)),y(640,timeAt(age+eps));
-     x.machine(lane,serial,age-eps); y.machine(lane,serial,age+eps);
-     assert(visible(x)>4000);
-     compare(x,y,0);
-   }
-   // The printer's head must stay on the advancing edge of the next coil.
-   // In the preceding stroke both grippers must track the incoming lugs.
-   for(int s:{-1,1}){
-     for(int i=0;i<=100;i++){
-       f grip=.084f+.251f*i/100;
-       f arc=.43f+.305f*i/100;
-       assert((tool(lane,1+grip,s)-lug(lane,grip,s)).len()<.002f);
-       assert((tool(lane,1+arc,s)-nozzle(lane,arc,s)).len()<.002f);
-     }
-   }
-   // All nineteen individual carriers are visible as part of the assembly
-   // before the induction windings and grille obscure them.
-   Stage core(640,timeAt(.56f));
-   core.machine(lane,serial,.56f);
-   bool seen[32]={};
-   for(auto& p:core.g)if(p.part)seen[(p.part-1)%32]=true;
-   for(int i=0;i<=28;i++)assert(seen[i]);
+ // The first worker is already modeled just after age .018, beneath
+ // its magazine. The last group must clear the collar before age 1.46.
+ for(f age:{.0183f,.020f,1.437f,1.444f,1.4599f}){
+   Stage g(1280,8*age);
+   g.base();g.foundry();
+   assert(Plate(g,0).area==0);
+   assert(Plate(g,1).workers>=36); // The other batch is still in view.
  }
- puts("All six frame types enter and leave under cover. Both handoffs preserve part IDs.");
- puts("19 carriers per core, both grippers and both print heads checked.");
+ puts("Intake and outlet fully covered at bake resolution.");
+ for(f age:{.353f,.48f,.5f,.55f,.59f,.63f,.69f,.75f,.84f,.95f,1.f,1.2f,1.298f}){
+   Stage g(640,8*age);
+   g.foundry();
+   Plate p(g,0);
+   p.intact(age);
+   if(age==.353f || age==1.298f)assert(p.workers==37);
+   if(age==1.298f){
+     Plate next(g,1);
+     assert(next.workers==37 && next.right<250 && p.left>350);
+   }
+ }
+ puts("37-worker plate retains its footprint in flight and after seating. Both batches coexist.");
+ // The previous load remains the receiver's working floor. Its visible
+ // owners must remain identical through the actual handoff at t = 8 s.
+ Stage before(640,8.f-.0001f),after(640,8.f+.0001f);
+ before.foundry();after.foundry();
+ compare(before,after,false);
+ assert(Plate(before,0).workers==36 && Plate(after,0).workers==36);
  for(int i=0;i<144;i++){
    f time=i/18.f;
    Stage x(320,time),y(320,time+8);
    x.foundry();y.foundry();
-   compare(x,y,2);
+   compare(x,y,true);
  }
- puts("144 unwrapped phases matched after the two-serial shift.");
+ puts("Same visible IDs across the seam. All 144 phases match after one serial shift.");
 }

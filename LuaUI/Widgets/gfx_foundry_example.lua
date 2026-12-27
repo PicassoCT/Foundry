@@ -13,7 +13,7 @@ end
 
 local folder = "LuaUI/Foundry/"
 local F, shader, vao, vbo, texture
-local threshold, depth, tiles, debugMode = 90, 0.26, 1, 0
+local threshold, depth, tiles, debugMode = 90, 0.19, 1.17, 0
 
 function widget:Shutdown()
     if vao then vao:Delete() end
@@ -58,11 +58,13 @@ end
 -- Pass XYZ triples for the top left corner and two full edge vectors.
 -- For triangle ABC use A, B-A, C-A, true. For a parallelogram omit true.
 -- Both triangles of a quad share one UV domain and one size decision.
-local function drawFace(origin, axisU, axisV, triangle)
+local function drawFace(origin, axisU, axisV, triangle, variant, detailTriangle)
     gl.Uniform("uOrigin", origin[1], origin[2], origin[3])
     gl.Uniform("uAxisU", axisU[1], axisU[2], axisU[3])
     gl.Uniform("uAxisV", axisV[1], axisV[2], axisV[3])
     gl.Uniform("uTriangle", triangle and 1 or 0)
+    gl.Uniform("uVariant", variant or 0)
+    gl.Uniform("uDetailedTriangle", detailTriangle and 1 or 0)
     vao:DrawArrays(GL.TRIANGLES, 6)
 end
 
@@ -101,7 +103,7 @@ function widget:DrawWorld()
         gl.Uniform("uConstruction", built or 1)  -- housing gauge and wall lights
 
         -- Replace this demo panel with the game's world-space face(s).
-        drawFace({x-half, y+radius+4, z-half}, {2*half,0,0}, {0,0,2*half})
+        drawFace({x-half, y+radius+4, z-half}, {2*half,0,0}, {0,0,2*half}, false, F.variant(id, 1))
     end
     gl.Texture(0, false)
     gl.UseShader(0)

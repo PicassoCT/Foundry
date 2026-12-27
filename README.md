@@ -2,35 +2,36 @@
 
 A tileable nanotech construction effect for Recoil games. Two moving fronts pass across the whole factory. **Amber lays new machinery over the previous generation. Cyan follows 3.84 seconds later** and lowers the same machinery behind steel braces. Watch the rotors and hexapods through the slots as the next deck moves in.
 
-[Watch two sweeps on mobile](https://raw.githubusercontent.com/PicassoCT/Foundry/main/Preview/Foundry-Mobile.mp4) · [Window shader loop](Preview/Foundry-Interior.mp4) · [Follow one machine for 12 seconds](https://raw.githubusercontent.com/PicassoCT/Foundry/main/Preview/Foundry-Lineage.mp4) · [Bare tile](Preview/Foundry-Loop.mp4) · [Triangle](Preview/Triangle.png)
+[Watch two cycles on mobile](https://raw.githubusercontent.com/PicassoCT/Foundry/main/Preview/Foundry-Mobile.mp4) · [Window shader loop](Preview/Foundry-Interior.mp4) · [Panel variants](https://raw.githubusercontent.com/PicassoCT/Foundry/main/Preview/Foundry-Variants.mp4) · [Bare tile](Preview/Foundry-Loop.mp4) · [Triangle](Preview/Triangle.png)
 
-![Amber weld heads advance over a live factory. The cyan clamps close steel trusses over the older deck.](Preview/Window.png)
+![A honeycomb of cooling fins ripples to the left behind the moving construction heads.](Preview/Window.png)
 
-## Two scales of construction
+## Follow the old layer
 
-The **panel** repeats every eight seconds. The amber rail seats a new sheet with an interlocking edge. The cyan rail pushes it deeper as the shutters slide shut. The deck stays down until another sheet covers it. The recessed surface keeps the same orientation, belt directions and animation clock. With the transparent atlas the outgoing deck remains visible through cutouts in the new one.
+The [open factory](https://github.com/PicassoCT/Foundry/tree/b1bcddf229e24d2b9671f766b6daea21f24faf6f) returns with its overhead gantry, reactor, delivery wheel, printer and paired lifting arms. At the left printer 37 hexapods lock together. The arms carry the entire plate across the gap. It turns and spreads into the working floor of the right-hand shaft, where it stays across the eight-second loop boundary. The next batch is already forming when those workers unlock and head into the receiving collar. The magazines and tracks remain in place.
 
-Inside the **machinery**, a different operation takes twelve seconds. Follow the amber crossbar down the middle line. The previous machine pulls it out of the magazine. Nineteen hexapods fold into its core. Two print heads wind a copper coil around them. Four seconds later, the amber machine uses its own arms to build the next one.
+The amber and cyan rails cross the whole panel from left to right. The recessed deck shares the foreground clock, orientation and part motion. Look through the moving braces to see a copper ripple travel **right to left**. Each hexagonal cooling fin lifts once, exposes a hot underside and seats flat. It stays closed for the rest of that generation. The mechanism underneath continues working. The ripple is a visual effect, with no simulation or gameplay cost in synced Lua.
 
-## Follow the handoff
+## Per-face variants and small faces
 
-The three assembly lines start their strokes 1⅓ seconds apart. The three lines wind different parts on the same chassis. Each frame keeps its color, hexapods, arms, spools and fastening points as it descends. The links between frames carry power until the clamps can take over.
+![Three seeded windows, two isolated triangular covers and a bottom row of small faces.](Preview/Variants.png)
 
-| Age of one machine | What to watch |
-|---|---|
-| 0–4 s | The older arms pull in a ladder frame. Two side modules slide into place. The hexapods seat themselves and the arms deposit the new ring. |
-| 4–8 s | The machine pays out cable, draws in the next frame, then prints its successor’s coil. Look for current passing along the links. |
-| 8–12 s | The same arms close two grilles. Diagonal stays extend. The live core rotates behind the braces and passes under the exit manifold. |
+The demo uses one stable value per panel. Use **0** for the reference layout or pass a number from 0 to 1. Orientation, animation phase, delay, hex density and the shape of the ripple follow that value. Keep the key fixed for the life of the object. Assign one shared value and one UV domain to the triangles of a single panel.
 
-A machine lives longer than the eight-second texture loop. The renderer tracks it by lane and serial number on a continuous clock. Every eight seconds the next two serials occupy the corresponding positions. Their markings alternate amber and turquoise. In **Foundry-Lineage.mp4** the atlas wraps about 4.83 seconds into the shot, during the middle machine’s shift as the builder. The annotated shot and **Foundry-Loop.mp4** expose the underlying machinery without the panel rails.
+```lua
+local key = F.variant(unitID, panelID)
+drawFace(origin, axisU, axisV, false, key)
+```
 
-The supply tracks, housings, drive mechanisms and return conveyors are permanent. Stock comes from covered magazines. Finished machines leave below the exit housing. The simulation tracks visible parts and tool paths. It does not simulate the upstream factory, individual atoms or a complete energy budget.
+With a batched renderer, define `FOUNDRY_VARIANT_ATTRIBUTE` in the vertex shader and put the key in vertex attribute 1. It is passed flat to the fragment shader. Repeat it on every vertex belonging to the face, or use one instanced attribute per panel. The separate draw path uses `uVariant`. A standalone fragment include accepts that same uniform or a `FOUNDRY_VARIANT` expression defined before the include.
+
+Small faces and isolated triangles receive a closed steel honeycomb with a soft traveling highlight. Below six pixels it reduces to paint. Neither path samples the atlas. This assumes the host identifies standalone triangles with `uTriangle`. For a deliberately modeled triangle large enough to expose a room, the sixth argument of `drawFace` opts into that detail.
 
 ## Inspect the tile
 
-Download the repository, extract it and open **Viewer.html** alongside its **LuaUI** directory. The viewer starts in **Waves**. Drag **Wave spacing** to vary the delay from 2.56 to 4.96 seconds. **Atlas** exposes the machinery for inspection. Press **G** to pause and jump 72 frames. Follow the same colored frame one station lower. Press **Space** to play or pause and use the arrow keys to step through the wrap. Choose **3 × 3** to inspect transport across staggered neighbors. Quarter speed makes the handoff easier to see. The browser uses a 2D preview. The window movie shows the actual GLSL projection.
+Download the repository, extract it and open **Viewer.html** alongside its **LuaUI** directory. The viewer starts in **Waves**. Drag **Wave spacing** to vary the delay from 2.56 to 4.96 seconds. **Atlas** exposes the machinery for inspection. Press **G** to pause and jump 72 frames. Press **Space** to play or pause and use the arrow keys to step through the wrap. Choose **3 × 3** to inspect transport across staggered neighbors. Quarter speed makes the handoff easier to see. The browser uses a 2D preview. The window movie shows the actual GLSL projection.
 
-![One amber machine winds a coil on its successor. Neighboring lines are staggered.](Preview/Foundry.png)
+![The open work field with a hexapod printer, paired cranes and receiver.](Preview/Foundry.png)
 
 ## In Recoil
 
@@ -38,18 +39,21 @@ Download the repository, extract it and open **Viewer.html** alongside its **Lua
 2. Enable **Foundry window demo**, select a visible unit and zoom in. A test face floats above the first selected unit. Build progress drives the casing gauge and wall lights. The assembly keeps its own clock.
 3. For an actual model, replace the demonstration call to `drawFace` with the world-space corners of the designated panels. Update the coordinates with the unit or piece transform. The demo leaves the game's unit renderer and default construction effects untouched.
 
-Use the upper left point A and the two full edge vectors B − A and C − A. The fourth point of a parallelogram is B + C − A. For triangle ABC pass `true` as the fourth argument. Subdivide other planar shapes into triangles. Offset a surface slightly along its normal when drawing over an existing coplanar face. For many panels, move the origin and axis uniforms into instance attributes and submit a batch.
+Use the upper left point A and the two full edge vectors B − A and C − A. The fourth point of a parallelogram is B + C − A. For a single triangle ABC pass `true` as the fourth argument. Use a shared panel domain when triangulating a larger surface. Offset a surface slightly along its normal when drawing over an existing coplanar face. For many panels, move the origin and axis uniforms into instance attributes and submit a batch.
 
-The shader estimates the short screen-space altitude of each face. Both halves of a quad share the same measurement. At or below **90 pixels** the shader returns the base color without sampling the atlas. The room fades in through **113.4 pixels**. Perspective rays intersect the casing walls, the animated machinery and a stationary steel floor visible through openings. The atlas tracks individual machine generations. The shader handles the two passes across the face. These details live inside a single drawn face. They do not change the mesh silhouette or the game collision volume.
+The shader estimates the short screen-space altitude of each face. Both halves of a quad share the same measurement. At or below **90 pixels** the shader returns the closed cover. On larger eligible faces the room fades in through **113.4 pixels**. Perspective rays intersect the casing walls, the animated machinery and a stationary steel floor visible through openings. The atlas tracks individual machine generations. The shader handles the two passes across the face. These details live inside a single drawn face. They do not change the mesh silhouette or the game collision volume.
 
 | Control | Default in demo | Effect |
 |---|---:|---|
 | `uThreshold` | 90 | Short projected dimension in pixels |
-| `uDepth` | 0.26 | Room depth in units of the shorter edge length |
-| `uTiles` | 1 | Repetitions across a square face |
+| `uDepth` | 0.19 | Room depth in units of the shorter edge length |
+| `uTiles` | 1.17 | Repetitions across a square face |
 | `uConstruction` | Unit progress | Housing gauge and wall illumination |
 | `uLayered` | 1 | Enable both moving fronts. Use 0 to inspect the bare machine atlas |
-| `uWaveSeconds` | 3.84 | Delay between rails. Values above zero clamp to 2.56–4.96 s. An unset uniform uses 3.84 s |
+| `uWaveSeconds` | 3.84 | Reference delay between rails. Nonzero variants offset it by up to 0.72 s. Values above zero clamp to 2.56–4.96 s. An unset uniform uses 3.84 s |
+| `uVariant` | Stable unit and panel key | 0 selects the linked layout. All generated values stay in 0–1 |
+| `uTriangle` | 0 | Set to 1 for an isolated triangle |
+| `uDetailedTriangle` | 0 | Set to 1 to permit a window on a large triangle |
 | `uDebug` | 0 | Set to 1 to inspect the red-to-green size decision |
 | `uColor` | Steel gray | Surface color below the threshold and around the opening |
 
@@ -90,10 +94,9 @@ bash make-atlas.sh output
 bash compact.sh output/Compact
 g++ -std=gnu++17 -O2 -fopenmp continuity.cpp -o check
 ./check
-python3 lineage.py --out Foundry-Lineage.mp4
 ```
 
-The C++ test bypasses playback wrapping. It checks all six chassis variants against the inlet and outlet roofs at bake resolution, compares part IDs through both handoffs and checks both gripper and nozzle paths. It also compares 144 unwrapped phases eight seconds apart, allowing for floating-point rasterization differences. The optional annotated close-up uses Python 3 and FFmpeg with libass and libx264.
+The C++ test checks that arriving and departing carriers are covered, that both 37-worker sets coexist, and that the same part IDs cross the eight-second seam. It compares all 144 phases on an unwrapped clock.
 
 With Python 3, NumPy, Pillow, EGL and desktop OpenGL available, test the texture boundaries and packaged shaders from the archive root.
 
@@ -104,12 +107,18 @@ python3 Source/probe.py LuaUI/Foundry/Foundry-RGBA.png --layers --progress .8 --
 python3 Source/probe.py LuaUI/Foundry/Foundry-RGB.png --layers --triangle --out triangle.png
 ```
 
-The wave test injects timed light pulses into both halves of a test atlas. It checks the direction and spacing of both rails, verifies that the same pulses are visible behind the grille, and checks repetition at 16 phases for each of three spacings.
+The wave test measures the direction and settling of the copper crest, then injects timed light pulses into both halves of a test atlas. It checks the direction and spacing of both rails, verifies that the same pulses are visible behind the grille, and checks repetition at 16 phases for each of three spacings.
 
 To render the moving window, install FFmpeg and run the following command at the repository root. The movie test compares matching frames one cycle apart at four phases, then compares the last-to-first step to the others. It keeps the duplicate endpoint out of the encoded loop.
 
 ```bash
-python3 Source/probe.py LuaUI/Foundry/Foundry-RGBA.png --layers --spacing 3.84 --time .12 --size 960 --yaw -10 --tilt 9 --depth .19 --coverage .95 --tiles 1.04 --check --out window.png --movie window.mp4 --fps 36
+python3 Source/probe.py LuaUI/Foundry/Foundry-RGBA.png --layers --spacing 3.84 --time 1.83 --size 960 --yaw -10 --tilt 9 --depth .19 --coverage .95 --tiles 1.17 --check --out window.png --movie window.mp4 --fps 36
+```
+
+To inspect the attribute path and both fallback cases together, use the following command. The first three faces use the same material with different keys. The fourth area contains two standalone triangles. The small faces along the bottom fall beneath the projected-size threshold.
+
+```bash
+python3 Source/probe.py LuaUI/Foundry/Foundry-RGBA.png --panels --attribute --layers --time 2.45 --size 864 --yaw -3 --tilt 7 --depth .19 --coverage .94 --tiles 1.17 --check --out variants.png --movie variants.mp4 --fps 24
 ```
 
 For a sharper inspection render, run the following in **Source** after generating the raw frames. This creates a 7872 × 7872 temporary atlas. Run in a separate build directory with access to the frames if you want to keep the smaller raw buffers.
@@ -117,7 +126,7 @@ For a sharper inspection render, run the following in **Source** after generatin
 ```bash
 g++ -std=gnu++17 -O3 -DFOUNDRY_DETAIL pack.cpp -o pack
 ./pack
-python3 probe.py atlas.rgba --layers --spacing 3.84 --time .12 --size 1080 --yaw -8 --tilt 8 --depth .19 --coverage .965 --tiles 1.04 --check --out detail.png --movie detail.mp4 --fps 36
+python3 probe.py atlas.rgba --layers --spacing 3.84 --time 2.45 --size 1080 --yaw -10 --tilt 9 --depth .19 --coverage .95 --tiles 1.17 --check --out detail.png --movie detail.mp4 --fps 36
 ```
 
 The atlases passed wrap-gutter and staggered phase checks on all 144 frames. The shader compiled and rendered offscreen with Mesa. The widget was exercised against mocked Recoil calls. A live Recoil session and specific game material pipelines remain untested.

@@ -5,6 +5,29 @@
 #define FOUNDRY_INVERT_UPLOAD 0
 #endif
 
+// A stable value per face. In the window shader it arrives as a flat
+// varying. Hosts using this include on its own can supply a uniform.
+#ifndef FOUNDRY_VARIANT
+uniform float uVariant;
+#define FOUNDRY_VARIANT uVariant
+#endif
+float fnKey() { return floor(clamp(FOUNDRY_VARIANT,0.,1.)*65535.+.5); }
+float fnChoice(float salt) {
+    // All choices are derived from the same material key, never from time.
+    float p=fract(fnKey()*.1031);
+    p*=p+33.33+salt;
+    return fract(p*(p+p+salt));
+}
+float fnOffset(){return floor(144.*fnChoice(2.4));}
+vec2 fnLayout(vec2 uv) {
+    vec2 p=uv-.5;
+    float orient=floor(8.*fnChoice(8.7));
+    if(orient>=4.)p.x=-p.x;
+    if(mod(orient,4.)>=2.)p=-p;
+    if(mod(orient,2.)>=1.)p=vec2(-p.y,p.x);
+    return p+.5;
+}
+
 uniform sampler2D foundryAtlas;
 uniform vec3 foundryStep;  // frame A, frame B, fraction toward B
 const float foundrySize = 320.0;
@@ -46,7 +69,7 @@ vec4 foundrySampleAt(vec2 tileUV, vec2 frames) {
 }
 
 vec4 sampleFoundry(vec2 tileUV) {
-    return foundrySampleAt(tileUV, foundryStep.xy);
+    return foundrySampleAt(fnLayout(tileUV), mod(foundryStep.xy+fnOffset(),144.));
 }
 
 // Keep UVs unwrapped. Each direction visits all four phases in a 4x4 block.
@@ -54,23 +77,25 @@ vec4 sampleFoundry(vec2 tileUV) {
 vec2 foundryStaggeredFrames(vec2 tileUV) {
     vec2 cell = mod(floor(tileUV), 4.0);
     float phase = mod(cell.x + 2.0 * cell.y + floor(0.5 * cell.y), 4.0);
-    return mod(foundryStep.xy + 36.0 * phase, 144.0);
+    return mod(foundryStep.xy + fnOffset() + 36.0 * phase, 144.0);
 }
 vec4 sampleFoundryStaggered(vec2 tileUV) {
-    return foundrySampleAt(tileUV, foundryStaggeredFrames(tileUV));
+    vec2 uv=fnLayout(tileUV);
+    return foundrySampleAt(uv, foundryStaggeredFrames(uv));
 }
 
 float foundryCycle() {
-    return (foundryStep.x + foundryStep.z) / 144.;
+    return fract((foundryStep.x + foundryStep.z + fnOffset()) / 144.);
 }
 
 // Surface coordinates stay continuous across neighboring tiles. The two
 // heads straddle the loop seam, so all their distances are circular.
 float foundryAge(vec2 face) {
-    return fract(foundryCycle() + .23 - face.x + .18*(face.y-.5));
+    return fract(foundryCycle() - .83*face.x + .17*face.y - .021);
 }
 float foundrySpacing(float seconds) {
-    return seconds > 0. ? clamp(seconds*.125,.32,.62) : .48;
+    float s=seconds>0.?seconds*.125:.48;
+    return clamp(s+(fnKey()>0.?(.18*fnChoice(6.6)-.09):0.),.32,.62);
 }
 float foundrySink(float age,float spacing) {
     return smoothstep(spacing-.052,spacing+.090,age);
@@ -90,6 +115,60 @@ vec4 fnOver(vec4 back,vec3 color,float coverage) {
 const vec3 fnSteel=vec3(.39,.48,.575), fnDark=vec3(.034,.064,.112);
 const vec3 fnGold=vec3(1.,.565,.065), fnIce=vec3(.095,.88,1.);
 
+// Half-width is 0.5 in cell coordinates. The center is shared by the
+// entire shell, so neighboring shells roll one at a time instead of bending.
+float fnHex(vec2 p) {
+    p=abs(p);
+    return max(p.x,dot(p,vec2(.5,.8660254)));
+}
+vec4 foundryHive(vec4 deck,vec2 face,float age,float spacing,float aa) {
+    if(age<=spacing)return deck;
+    vec2 grid=vec2(1.,1.73205081);
+    float pitch=25.+floor(6.*fnChoice(5.3));
+    vec2 uv=face*pitch;
+    vec2 a=uv-grid*floor(uv/grid+.5);
+    vec2 b=uv-grid*(floor(uv/grid)+.5);
+    vec2 q=dot(a,a)<dot(b,b)?a:b;
+    vec2 center=(uv-q)/pitch;
+    // Use unwrapped cell age relative to this piece of the moving front.
+    // Once the trailing edge is covered the outgoing sheet cannot heat again.
+    float cellAge=age+dot(q/pitch,vec2(.83,-.17));
+    float settled=(cellAge-spacing)/(1.-spacing);
+    float row=6.28318531*(center.y+fnChoice(3.2));
+    float band=fract(5.*center.x+.27*sin(row)+.09*sin(2.*row)-.16*center.y+fnChoice(7.7));
+    // The delay gradient beats the forward scan. The crest travels left
+    // for the whole permitted spacing range and cannot repeat on this sheet.
+    float hit=(settled-(.10+.58*(1.-band)))/.265;
+    float lift=smoothstep(.0,.32,hit)*(1.-smoothstep(.38,1.,hit));
+    float heat=smoothstep(.03,.28,hit)*(1.-smoothstep(.49,.88,hit));
+    float lock=smoothstep(.51,1.,hit);
+    float on=smoothstep(.0,.032,age-spacing);
+    float w=clamp(aa*pitch,.009,.11);
+    float rim=fnHex(q);
+    float mask=1.-smoothstep(.48-w,.48+w,rim);
+    // Fins pivot from their left edge. Rising right edges expose a hot
+    // undercut, a thin metal lip, and a moving shadow across the bay.
+    vec2 lid=q;
+    lid.x=(q.x+.46)/(1.-.33*lift)-.46;
+    lid.y+=.13*lift*(lid.x+.46);
+    float edge=fnHex(lid);
+    float faceMask=1.-smoothstep(.448-w,.448+w,edge);
+    float gap=mask*(1.-faceMask);
+    float lip=fnBar(edge-.421,.028,w);
+    float pin=fnBar(length(lid-vec2(-.26,0.)),.052,w);
+    vec3 plate=mix(vec3(.12,.22,.31),vec3(.39,.55,.63),.5-lid.y);
+    plate*=.83+.24*lid.x;
+    vec3 copper=mix(vec3(.67,.14,.026),vec3(1.46,.79,.19),smoothstep(.09,.47,q.x));
+    deck.rgb*=1.-on*(.28*lift*gap+.14*fnBar(rim-.49,.02,w));
+    deck=fnOver(deck,plate,on*faceMask*(.07*lock+.52*lift));
+    deck=fnOver(deck,copper,on*gap*heat);
+    vec3 bevel=mix(vec3(.3,.47,.59),vec3(1.4,.74,.19),heat);
+    deck=fnOver(deck,bevel,on*lip*(.19+.13*lock+.68*lift));
+    deck=fnOver(deck,fnIce,on*pin*lift);
+    deck.rgb+=vec3(.30,.075,.006)*heat*on*mask*deck.a;
+    return deck;
+}
+
 // Telescoping braces and shutters sit ABOVE the recessed, still-running
 // machines. Their coverage is geometric. No timing change is applied to
 // either the live feed or its carriers as they pass the blue return head.
@@ -98,14 +177,14 @@ vec4 foundryShield(vec4 base,vec2 coord,float age,float spacing,float aa) {
     if(lag<-.014) return base;
     float lock=smoothstep(-.012,.013,lag);
     float travel=smoothstep(.002,.124,lag);
-    vec2 pitch=vec2(5.,6.);
+    vec2 pitch=vec2(6.,7.);
     vec2 g=coord*pitch;
     vec2 bay=floor(g);
     vec2 p=fract(g)-.5;
     float a=clamp(aa*5.5,.003,.085);
     vec2 e=.5-abs(p);
     // Opposed leaves slide from their housings. The center stays open.
-    float y=e.y-.163*travel;
+    float y=e.y-.144*travel;
     float blade=(1.-smoothstep(-a,a,y))*lock;
     vec3 sheet=mix(vec3(.10,.158,.22),vec3(.245,.326,.398),e.y*3.+.16);
     sheet+=.13*fnBar(y+.009,.008,a);
@@ -183,7 +262,8 @@ vec4 foundryHead(vec4 base,float distance,float along,float aa,bool build) {
     return base;
 }
 vec4 foundryFronts(vec4 deck,vec2 surface,vec2 scaffold,float age,float spacing,float aa) {
-    vec4 result=foundryShield(deck,scaffold,age,spacing,aa);
+    vec4 result=foundryHive(deck,surface,age,spacing,aa);
+    result=foundryShield(result,scaffold,age,spacing,aa);
     result=foundryHead(result,age-spacing,surface.y,aa,false);
     return foundryHead(result,age,surface.y,aa,true);
 }
@@ -210,8 +290,9 @@ vec4 foundryInstall(vec4 ink,float seat,float aa) {
 }
 // A new deck occludes its predecessor at full brightness. The old one
 // remains visible through cutouts until the back louvers shut on descent.
-vec4 foundryBacking(vec4 previous,vec2 grid,float age,float spacing,float sink,float seat,float aa) {
+vec4 foundryBacking(vec4 previous,vec2 face,vec2 grid,float age,float spacing,float sink,float seat,float aa) {
     previous.rgb*=foundryLight(1.);
+    previous=foundryHive(previous,face,age+1.,spacing,aa);
     previous=foundryShield(previous,grid,age+1.,spacing,aa);
     previous.rgb*=1.-.52*smoothstep(-.018,.001,seat);
     float slit=abs(fract(grid.y*18.)-.5);
@@ -229,15 +310,15 @@ vec4 foundryOverlayAt(vec4 existing,vec2 tileUV,vec2 surfaceUV,float progress,fl
     // Use the unshifted footprint. The edge under the head is not a mip filter.
     vec2 dx=dFdx(tileUV*foundrySize),dy=dFdy(tileUV*foundrySize);
     float lod=.5*log2(clamp(max(dot(dx,dx),dot(dy,dy)),1.,16.));
-    vec2 uv=tileUV-foundryDrop(sink);
+    vec2 uv=fnLayout(tileUV-foundryDrop(sink));
     vec4 ink=foundrySampleLod(uv,foundryStaggeredFrames(uv),lod);
     ink.rgb*=foundryLight(sink);
     float seat=foundrySeat(age,surfaceUV);
     ink=foundryInstall(ink,seat,aa);
     if(ink.a<1. && sink<1.){
-        vec2 below=tileUV-foundryDrop(1.);
+        vec2 below=fnLayout(tileUV-foundryDrop(1.));
         vec4 prior=foundrySampleLod(below,foundryStaggeredFrames(below),lod);
-        ink+=foundryBacking(prior,surfaceUV,age,spacing,sink,seat,aa)*(1.-ink.a);
+        ink+=foundryBacking(prior,surfaceUV,surfaceUV,age,spacing,sink,seat,aa)*(1.-ink.a);
     }
     ink=foundryFronts(ink,surfaceUV,surfaceUV,age,spacing,aa)*clamp(progress,0.,1.);
     return ink+existing*(1.-ink.a);

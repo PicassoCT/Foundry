@@ -22,6 +22,10 @@ ap.add_argument('--time', type=float, default=3, help='simulation seconds')
 ap.add_argument('--threshold', type=float, default=90, help='pixel span for opening a window')
 ap.add_argument('--depth', type=float, default=.26)
 ap.add_argument('--tiles', type=float, default=1)
+ap.add_argument('--panels', action='store_true', help='show three face variants, two triangles and small panels in the same scene')
+ap.add_argument('--variant', type=float, default=0., help='stable face seed, 0 to 1')
+ap.add_argument('--attribute', action='store_true', help='use vertex attribute 1 instead of the seed uniform')
+ap.add_argument('--detail-triangle', action='store_true', help='allow full windows on large triangular faces')
 ap.add_argument('--triangle', action='store_true')
 ap.add_argument('--debug', action='store_true', help='render the size mask')
 ap.add_argument('--check', action='store_true', help='check size gating, progress independence and atlas mapping')
@@ -80,6 +84,8 @@ def status(kind, obj, param):
 program = gl('CreateProgram',ret=U)
 for fn, ty in [('Window.vert',0x8b31), ('Window.frag',0x8b30)]:
     src = (a.dir/fn).read_bytes().replace(b'/*FOUNDRY*/',(a.dir/'Foundry.glsl').read_bytes())
+    if a.attribute and fn=='Window.vert':
+        src=src.replace(b'#version 330 core',b'#version 330 core\n#define FOUNDRY_VARIANT_ATTRIBUTE',1)
     shader = gl('CreateShader',[U],ty,ret=U)
     gl('ShaderSource',[U,I,P,P],shader,1,C.byref(S(src)),None)
     gl('CompileShader',[U],shader)
@@ -170,7 +176,7 @@ def render(coverage,yaw,tilt,skew,triangle,debug,*,progress=a.progress,depth=a.d
     uniform('foundryStep',int(f),(int(f)+1)%144,f%1)
     uniform('uThreshold',a.threshold)
     uniform('uDepth',depth)
-    uniform('uTriangle',float(triangle))
+    uniform('uDetailedTriangle',float(a.detail_triangle))
     uniform('uTiles',tiles)
     uniform('uDebug',float(debug))
     uniform('uColor',.34,.39,.44)
@@ -178,7 +184,27 @@ def render(coverage,yaw,tilt,skew,triangle,debug,*,progress=a.progress,depth=a.d
     uniform('uLayered',int(a.layers))
     uniform('uWaveSeconds',a.spacing)
     gl('Clear',[U],0x4000)
-    gl('DrawArrays',[U,I,I],4,0,6)
+    def face(x,y,w,h,key,isTriangle):
+        uniform('uOrigin',*(origin+x*u+y*v))
+        uniform('uAxisU',*(u*w))
+        uniform('uAxisV',*(v*h))
+        if a.attribute:
+            gl('VertexAttrib1f',[U,F],1,key)
+        else:
+            uniform('uVariant',key)
+        uniform('uTriangle',float(isTriangle))
+        gl('DrawArrays',[U,I,I],4,0,6)
+    if a.panels:
+        # Draw three different full windows plus two single triangles.
+        face(0,0,.49,.445,0.,False)
+        face(.51,0,.49,.445,.371,False)
+        face(0,.465,.49,.445,.756,False)
+        face(.51,.465,.49,.445,.182,True)
+        face(1.,.91,-.49,-.445,.829,True)
+        for i in range(12):
+            face(i/12,.93,.076,.07,(i*37%101)/101,False)
+    else:
+        face(0.,0.,1.,1.,a.variant,triangle)
     result=np.empty((N,N,3),dtype=np.uint8)
     gl('ReadPixels',[I,I,I,I,U,U,P],0,0,N,N,0x1907,0x1401,result.ctypes.data)
     check_gl()
@@ -188,13 +214,23 @@ result=render(a.coverage,a.yaw,a.tilt,a.skew,a.triangle,a.debug)
 Image.fromarray(result).save(a.out)
 print('Wrote',a.out)
 if a.check:
+    panels=a.panels
+    a.panels=False
     if not 10<=a.threshold<N/2: raise ValueError('For --check use 10 <= threshold < size/2')
     for span,expected in [(a.threshold*.45,0),(a.threshold*1.8,1)]:
         frame=render(span/N,0,0,0,False,True)
         color=frame[N//2,N//2]
         print(f'{span:.1f} px, threshold {a.threshold}, debug RGB',*color)
         assert int(color[expected]) > int(color[1-expected])+16, 'unexpected debug color'
-    print('Near/far threshold checks passed')
+    detail=a.detail_triangle
+    for permit in (False,True):
+        a.detail_triangle=permit
+        face=render(.9,0,0,0,True,True)
+        color=face[N//3,N//3]
+        if a.threshold < .4*N:
+            assert color[int(permit)]>color[1-int(permit)]+16, 'triangle fallback failed'
+    a.detail_triangle=detail
+    print('Near/far and single triangle fallback checks passed')
 
     # Force an axial view with no parallax. In the clear part of the window
     # the assembly is identical at every unit progress. The housing can vary.
@@ -212,7 +248,7 @@ if a.check:
     fixed=center(0.)
     assert np.array_equal(fixed,center(1.)), 'unit progress changes the assembly'
     print('Progress independence passed')
-    if native:
+    if native and not a.variant:
         # The unoccluded material has a 1:1 test region. Above, the progress
         # independence test used the complete moving assembly.
         layers=a.layers
@@ -233,6 +269,8 @@ if a.check:
         if error.size:
             assert error.max()<=2., f'opaque texel mismatch up to {error.max():.2f}'
             print('Source-frame mapping passed on',error.size//3,'opaque texels')
+
+    a.panels=panels
 
 if a.movie:
     import subprocess

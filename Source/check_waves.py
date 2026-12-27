@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise both traveling fronts in the actual window shader via probe.py.
+"""Exercise the two traveling heads and the returning hex ripple via probe.py.
 
 A gray test atlas isolates the rails. Sixteen marked frames briefly change
 brightness, so a moving overlay cannot stand in for live machinery underneath.
@@ -46,21 +46,65 @@ def load_probe(work):
     return draw, signs
 
 
+def hex_centers(x, y):
+    """Nearest centers of the two interleaved rows of the triangular lattice."""
+    q = np.stack((x, y), axis=-1)*25
+    step = np.array([1., np.sqrt(3.)])
+    a = np.rint(q/step)*step
+    b = (np.rint(q/step-.5)+.5)*step
+    def dist(p):
+        return np.sum((p-q)**2, axis=-1, keepdims=True)
+    centers = np.where(dist(a) < dist(b), a, b)/25
+    return centers[..., 0], centers[..., 1]
+
+
+def check_return(samples, spacing):
+    # A quiet, neutral input isolates the copper edge of each lifted plate.
+    # Compute its observed timing, including samples outside the expected
+    # crest, to catch a second flash or a row that stays hot after settling.
+    assert samples, 'no warm hex edges behind the cyan front'
+    phase, age = np.concatenate(samples, axis=1)
+    start = .10 + .58*(1-phase)
+    hit = ((age-spacing)/(1-spacing)-start)/.265
+    assert ((hit > 0) & (hit < 1)).mean() > .92, 'hexes lit beyond their single stroke'
+    assert (hit > 1.1).mean() < .02, 'settled hexes remain hot'
+    assert .12 < np.median(hit) < .75, 'hex lift out of phase'
+
+    # Each strip spans 1/5 of the panel. Undo the cyan head's time of
+    # arrival within that strip before fitting the observed crest in time.
+    # A negative slope means the right-hand cells lift before their left
+    # neighbors, even though the two main heads travel to the right.
+    expected = .83/5 - .58*(1-spacing)
+    observed = np.polyfit(phase, age + .83/5*phase, 1)[0]
+    assert observed < -.01 and abs(observed-expected) < .05, 'wrong ripple direction or speed'
+    print(f'Copper crest moves left in {-8*observed:.2f} s per strip, then settles.')
+
+
 def check(draw, signs, seconds):
     spacing = seconds / 8
     plain = draw(0, False)
     n = len(plain)
     y, x = (np.indices((n, n)) + .5) / n
-    inside = (x > .14) & (x < .86) & (y > .14) & (y < .86)
+    # Exclude the overhead gantry, casing and wall highlights.
+    inside = (x > .14) & (x < .86) & (y > .21) & (y < .86)
+    cx, cy = hex_centers(x, y)
+    row = 2*np.pi*cy
+    phase = (5*cx + .27*np.sin(row) + .09*np.sin(2*row) - .16*cy) % 1
     assert np.ptp(plain[inside]) < 4, 'plain atlas unexpectedly contains wave geometry'
     hits = {'amber': 0, 'cyan': 0}
+    crest = []
     visible = []
     for j, sign in enumerate(signs):
         frame = 9*j
         image = draw(frame, spacing=seconds)
         assert np.array_equal(image, draw(frame+144, spacing=seconds)), f'loop mismatch at {frame}'
-        age = (frame/144 + .23 - x + .18*(y-.5)) % 1
+        age = (frame/144 - .83*x + .17*y - .021) % 1
         r, g, b = image.transpose(2, 0, 1)
+        cell_age = (frame/144 - .83*cx + .17*cy - .021) % 1
+        behind = inside & (age > spacing+.06) & (age < .93)
+        hot = behind & (r > b+24) & (r > g+10)
+        if hot.sum() > .0005*n*n:
+            crest.append(np.stack((phase[hot], cell_age[hot])))
         for name, center, signal in [('amber', 0., np.minimum(r-b, 2*(g-b))),
                                      ('cyan', spacing, np.minimum(b-r, g-r))]:
             distance = abs((age-center+.5) % 1 - .5)
@@ -90,6 +134,8 @@ def check(draw, signs, seconds):
         visible.append(through)
 
     assert min(hits.values()) >= 8, 'too few unoccluded rail observations'
+    assert len(crest) >= 6, 'return wave missing or too faint'
+    check_return(crest, spacing)
     print(f"{seconds:.2f} s spacing, tracked fronts at {hits['amber']} amber and {hits['cyan']} cyan positions.")
     print(f'Live machinery visible through {min(visible):.0%}–{max(visible):.0%} of the covered area.')
     print(f'{len(visible)} pulse and {len(signs)} loop checks passed.')
