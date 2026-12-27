@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 ap = argparse.ArgumentParser(description=__doc__)
-ap.add_argument('atlas', type=Path, nargs='?', help='RGB or RGBA atlas, or omit to use a test pattern')
+ap.add_argument('atlas', type=Path, nargs='?', help='PNG or packed .rgba atlas, or omit to use a test pattern')
 ap.add_argument('--dir', type=Path, default=Path(__file__).resolve().parents[1] / 'LuaUI' / 'Foundry',
                 help='folder containing Window.vert, Window.frag, Foundry.glsl')
 ap.add_argument('--out', type=Path, default=Path('proof.png'))
@@ -25,7 +25,8 @@ ap.add_argument('--tiles', type=float, default=1)
 ap.add_argument('--triangle', action='store_true')
 ap.add_argument('--debug', action='store_true', help='render the size mask')
 ap.add_argument('--check', action='store_true', help='check size gating, progress independence and atlas mapping')
-ap.add_argument('--layers', action='store_true', help='show the steel bed through RGBA openings')
+ap.add_argument('--spacing', type=float, default=3.84, help='seconds between the build and subsidence heads (2.56 to 4.96)')
+ap.add_argument('--layers', action='store_true', help='sweep the build and subsidence fronts across a recessed deck')
 ap.add_argument('--progress', type=float, default=1.0, help='housing gauge and wall light level (0–1)')
 ap.add_argument('--movie', type=Path, help='optional 8 s H.264 loop with a periodic camera')
 ap.add_argument('--fps', type=int, default=36, choices=[18,24,30,36,48,60])
@@ -104,7 +105,12 @@ verts = np.array([0,0,1,0,1,1, 0,0,1,1,0,1],np.float32)
 gl('BufferData',[U,C.c_ssize_t,P,U],0x8892,verts.nbytes,verts.ctypes.data,0x88e4)
 gl('EnableVertexAttribArray',[U],0)
 gl('VertexAttribPointer',[U,I,U,U,I,P],0,2,0x1406,0,0,None)
-if a.atlas:
+if a.atlas and a.atlas.suffix=='.rgba':
+    edge=math.isqrt(a.atlas.stat().st_size//4)
+    if edge not in (1968,3936,7872) or a.atlas.stat().st_size!=edge*edge*4:
+        raise ValueError('Expected packed Foundry RGBA data')
+    rgb=np.memmap(a.atlas,dtype=np.uint8,mode='r').reshape(edge,edge,4)
+elif a.atlas:
     with Image.open(a.atlas) as im:
         if im.size not in [(3936,3936),(1968,1968)] or im.mode not in ['RGB','RGBA']:
             raise ValueError(f'Expected 3936x3936 or 1968x1968 RGB(A), got {im.size} {im.mode}')
@@ -170,6 +176,7 @@ def render(coverage,yaw,tilt,skew,triangle,debug,*,progress=a.progress,depth=a.d
     uniform('uColor',.34,.39,.44)
     uniform('uConstruction',progress)
     uniform('uLayered',int(a.layers))
+    uniform('uWaveSeconds',a.spacing)
     gl('Clear',[U],0x4000)
     gl('DrawArrays',[U,I,I],4,0,6)
     result=np.empty((N,N,3),dtype=np.uint8)
@@ -192,7 +199,7 @@ if a.check:
     # Force an axial view with no parallax. In the clear part of the window
     # the assembly is identical at every unit progress. The housing can vary.
     pitch=rgb.shape[0]//12
-    side=320 if pitch==328 else 160
+    side=pitch*40//41
     pad=(pitch-side)//2
     width=side/(1.-2.*.045)
     native=N%2==0 and 1.26*a.threshold<width<=N
@@ -206,6 +213,12 @@ if a.check:
     assert np.array_equal(fixed,center(1.)), 'unit progress changes the assembly'
     print('Progress independence passed')
     if native:
+        # The unoccluded material has a 1:1 test region. Above, the progress
+        # independence test used the complete moving assembly.
+        layers=a.layers
+        a.layers=False
+        fixed=center(0.)
+        a.layers=layers
         # Compare opaque texels directly at 1:1, excluding the rim shadow.
         def patch(index):
             y,x=divmod(index%144,12)

@@ -12,7 +12,14 @@
 #include <cstring>
 using namespace std;
 using B=unsigned char;
-constexpr int N=1280,S=320,G=4,P=S+G*2,A=P*12;
+// -DFOUNDRY_DETAIL builds a 2x inspection master from the same raw frames.
+#ifdef FOUNDRY_DETAIL
+constexpr int factor=2;
+#else
+constexpr int factor=1;
+#endif
+constexpr int N=1280,S=320*factor,G=4*factor,P=S+G*2,A=P*12;
+constexpr int samples=N/S,area=samples*samples;
 struct Texel {B c[7];};
 vector<B>rgb(A*A*3),rgba(A*A*4);
 using Frame=vector<Texel>;
@@ -34,8 +41,8 @@ void save(const char *file,vector<B>&buf){
 void resolve(Frame& hi,Frame& lo){
  for(int y=0;y<S;y++)for(int x=0;x<S;x++){
    unsigned c[7]={};
-   for(int j=0;j<4;j++)for(int i=0;i<4;i++){
-    auto p=hi[(y*4+j)*N+x*4+i].c;
+   for(int j=0;j<samples;j++)for(int i=0;i<samples;i++){
+    auto p=hi[(y*samples+j)*N+x*samples+i].c;
     for(int k=0;k<3;k++){
      c[k]+=p[k];
      c[k+3]+=unsigned(p[k+3])*p[6];
@@ -44,17 +51,17 @@ void resolve(Frame& hi,Frame& lo){
    }
    auto q=lo[y*S+x].c;
    for(int k=0;k<3;k++){
-    q[k]=(c[k]+8)/16;
+    q[k]=(c[k]+area/2)/area;
     q[k+3]=(c[k+3]+c[6]/2)/max(1u,c[6]);
    }
-   q[6]=(c[6]+8)/16;
+   q[6]=(c[6]+area/2)/area;
    // Remove quantized bloom speckle where the pixel is nearly transparent.
    if(q[6]<3){q[6]=0;q[3]=q[4]=q[5]=0;}
  }
  // Bleed live RGB into invisible texels, leaving the actual alpha alone.
  vector<B> done(S*S);
  for(int i=0;i<S*S;i++)done[i]=lo[i].c[6]?1:0;
- for(int k=1;k<=4;k++)for(int y=0;y<S;y++)for(int x=0;x<S;x++){
+ for(int k=1;k<=G;k++)for(int y=0;y<S;y++)for(int x=0;x<S;x++){
   int i=y*S+x;
   if(done[i])continue;
   for(int j:{y*S+(x+1)%S,y*S+(x+S-1)%S,(y+1)%S*S+x,(y+S-1)%S*S+x})
@@ -76,9 +83,9 @@ int main(){
    // The trains already match. Phase-lock indirect light and subpixel shadows too.
    // Preserve the full eight-second animation in the interior.
    for(int y=0;y<S;y++)for(int x=0;x<S;x++){
-    int d=min({x,y,S-1-x,S-1-y});if(d>=10)continue;
+    int d=min({x,y,S-1-x,S-1-y});if(d>=10*factor)continue;
     int o=y*S+x;
-    float w=clamp((d-4)/6.f,0.f,1.f);w=w*w*(3-2*w);
+    float w=clamp((d-G)/(6.f*factor),0.f,1.f);w=w*w*(3-2*w);
     for(int k=1;k<4;k++)for(int c=0;c<7;c++){
      B&r=f[k][o].c[c];r=(B)(.5f+w*r+(1-w)*f[0][o].c[c]);
     }

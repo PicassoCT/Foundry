@@ -59,6 +59,15 @@ section:last-child{padding-bottom:0}
 #advance svg{color:var(--cyan)}
 #advance span:first-child{display:flex;align-items:center;gap:8px}
 #modes button{font-size:13px}
+#layers{margin-top:14px}
+.legend{display:flex;align-items:center;gap:14px;font-size:12px;color:#c3cdd0}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend span:before{content:"";width:13px;height:2px;background:var(--amber)}
+.legend span:last-child:before{background:var(--cyan)}
+@media(min-width:881px) and (max-height:820px){
+  section{padding:10px 0 12px}
+  #layers,.background{margin-top:10px}
+}
 button,input{font:inherit;cursor:pointer;touch-action:manipulation;accent-color:var(--amber);margin:0;-webkit-tap-highlight-color:transparent}
 button{color:#c3cdd0;border:1px solid var(--line);border-radius:5px;background:#1a2024;height:39px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:550;white-space:nowrap;transition:background .1s,color .1s,border-color .1s}
 button svg{width:17px;height:17px;flex-shrink:0;fill:currentColor}
@@ -165,6 +174,16 @@ kbd+span{margin-right:16px}
         </button>
       </section>
       <section>
+        <div class="row"><span class="label">View</span><div class="legend"><span>Assembly</span><span>Subsidence</span></div></div>
+        <div class="switch" id="views" role="group" aria-label="View">
+          <button data-value="waves" aria-pressed="true">Waves</button><button data-value="atlas">Atlas</button>
+        </div>
+        <div id="layers">
+          <div class="row"><label for="spacing" class="label">Wave spacing</label><output id="interval" for="spacing" class="format">3.84 s</output></div>
+          <input type="range" min="2.56" max="4.96" step=".04" value="3.84" id="spacing" style="--pct:53.33%" title="Time between assembly and subsidence at the same spot">
+        </div>
+      </section>
+      <section>
         <div class="row"><span class="label">Staggered tiling</span><span class="format" id="dimensions">320 × 320</span></div>
         <div class="switch" id="tiles" role="group" aria-label="Tile count">
           <button data-value="1" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="1"/></svg>1 × 1</button>
@@ -204,19 +223,159 @@ const canvas = $('output'), ctx = canvas.getContext('2d'), cache = new Map();
 let img, current = 'RGB', background = 'grid', tiles = 1;
 let position = 0, speed = 1, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 let last = performance.now(), painted = -1;
-function blit(frame,col,row,size){
-  // Each image already contains all visible generations. Match the GLSL
-  // sampler's two-second phase offsets and skip each frame's gutters.
+const duration=atlas.frames/atlas.fps;
+const surface=document.createElement('canvas'), deck=surface.getContext('2d');
+const pad=16, lean=.18;
+let waves=true, spacing=Number($('spacing').value)/duration;
+let cachedFrame=-1, cachedImage;
+function blit(context,frame,col,row,size,margin=0){
+  // Use the shader's two-second offsets, including the neighbors feeding the
+  // top and left edges of the sheet as the recessed section travels down.
   const phase=(col+2*row+Math.floor(row*.5))%4;
-  const now=(frame+36*phase)%atlas.frames;
+  const now=(frame+36*phase+atlas.frames)%atlas.frames;
   const sx=now%atlas.columns*pitch+atlas.gutter;
   const sy=Math.floor(now/atlas.columns)*pitch+atlas.gutter;
-  ctx.drawImage(img,sx,sy,atlas.size,atlas.size,col*size,row*size,size,size);
+  context.drawImage(img,sx,sy,atlas.size,atlas.size,margin+col*size,margin+row*size,size,size);
+}
+function prepareSurface(frame){
+  const side=atlas.size*tiles+pad;
+  if(surface.width===side && frame===cachedFrame && img===cachedImage)return;
+  if(surface.width!==side)surface.width=surface.height=side;
+  deck.clearRect(0,0,side,side);
+  for(let row=-1;row<tiles;row++)for(let col=-1;col<tiles;col++)
+    blit(deck,frame,col,row,atlas.size,pad);
+  cachedImage=img;
+  cachedFrame=frame;
+}
+// The wave is continuous over the entire panel, even with 3 × 3 atlas tiles.
+// age = fract(time + .23 - x + .18*(y-.5)). Translate parallel to the
+// guide, leaving age unchanged. All four strips share the same live image.
+function band(front,lo,hi){
+  const left=front-hi,right=front-lo;
+  ctx.moveTo(left,0);ctx.lineTo(right,0);
+  ctx.lineTo(right+lean,1);ctx.lineTo(left+lean,1);
+  ctx.closePath();
+}
+function sheet(front,lo,hi,z0,z1){
+  if(front-hi>1 || front-lo+lean<0)return;
+  const margin=pad/(tiles*atlas.size), drop=.038/tiles;
+  const slope=(z1-z0)/(hi-lo), delta=drop*slope;
+  const offset=drop*(z0+(front-lo)*slope);
+  const overlap=.5/canvas.width;
+  ctx.save();
+  ctx.beginPath();
+  band(front,lo-overlap,hi+overlap);
+  ctx.clip();
+  ctx.transform(1-lean*delta,-delta,lean*lean*delta,1+lean*delta,lean*offset,offset);
+  ctx.drawImage(surface,-margin,-margin,1+margin,1+margin);
+  ctx.restore();
+}
+function grilles(front){
+  // Clip the steelwork between the physical guides. As each return clamp
+  // passes, paired shutters slide from the beams toward the working core.
+  ctx.save();
+  ctx.beginPath();
+  for(let k=-1;k<=2;k++)band(front+k,spacing,1);
+  ctx.clip();
+  const nx=6*tiles,ny=7*tiles,l=1/nx,h=1/ny;
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const beam=Math.max(1.05/canvas.width,.0045/tiles);
+  ctx.beginPath();
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const x=i*l,y=j*h;
+    // Unwrap inside the uncovered area so both edges of a partially covered
+    // cell always use a continuous shutter position.
+    const age=(front-x-l*.5+lean*(y+h*.5)+1.84)%1+.16;
+    const lead=(l+lean*h)*.5;
+    if(age<spacing-lead || age>1+lead)continue;
+    ctx.moveTo(x,y);ctx.lineTo(x+l,y+h);
+    ctx.moveTo(x,y+h);ctx.lineTo(x+l,y);
+    ctx.moveTo(x,y);ctx.lineTo(x+l,y);ctx.lineTo(x+l,y+h);
+    const reach=clamp((age-spacing+lead)/(.16+lead))*clamp((1+lead-age)/(.04+lead));
+    const travel=.18*h*reach*reach*(3-2*reach);
+    if(travel<beam)continue;
+    for(const dir of [-1,1]){
+      const e=dir>0?y:y+h;
+      ctx.fillStyle='#122235';ctx.fillRect(x,e,l,dir*travel);
+      ctx.fillStyle='#3c5065';ctx.fillRect(x+beam,e,l-2*beam,dir*travel*.90);
+      ctx.fillStyle='#8194a8';ctx.fillRect(x+beam,e+dir*travel*.90,l-2*beam,-dir*beam*.75);
+      if(travel>3*beam){
+        ctx.fillStyle='#abbecb';ctx.fillRect(x+.065*l,e+dir*travel*.40,beam,dir*beam);
+        ctx.fillStyle='#65ddea';ctx.fillRect(x+.69*l,e+dir*travel*.40,.15*l,dir*beam);
+      }
+    }
+  }
+  ctx.lineWidth=beam*2.35;ctx.strokeStyle='#101e2b';ctx.stroke();
+  ctx.lineWidth=beam*1.35;ctx.strokeStyle='#50667b';ctx.stroke();
+  ctx.lineWidth=beam*.43;ctx.strokeStyle='#9bb1c4';ctx.stroke();
+  ctx.restore();
+}
+function rail(x,time,dir){
+  if(x>1.05 || x+lean<-.05)return;
+  const u=Math.max(1.25/canvas.width,.0046), color=dir>0?'#ffac29':'#55e7ef';
+  ctx.save();
+  ctx.transform(1,0,lean,1,x,0);
+  function bar(width,fill){
+    ctx.fillStyle=fill;ctx.fillRect(-width*u,0,2*width*u,1);
+  }
+  bar(3.2,'#06101a');bar(2.6,'#a8b9cf');bar(1.9,'#354658');
+  bar(1.25,'#101f2a');bar(.51,color);
+  const step=1/7;
+  for(let j=-1;j<=7;j++){
+    const y=step*(j+.5-(dir*2*time)%1);
+    function pad(width,height,fill){
+      ctx.fillStyle=fill;ctx.fillRect(-width*u,y-height*step,2*width*u,2*height*step);
+    }
+    pad(4.9,.146,'#071323');pad(4.2,.117,color);
+    pad(3.1,.084,'#263843');pad(1.46,.046,color);
+    const glow=.5+.5*Math.cos(Math.PI*2*(time*16+y*3));
+    ctx.fillStyle=color;
+    ctx.fillRect(dir*3.4*u,y-.041*step,dir*2*u,.082*step);
+    ctx.fillStyle=dir>0?'#fff5ce':'#c3fcff';
+    ctx.fillRect(dir*5.2*u,y-.018*step,dir*(.5+1.6*glow)*u,.036*step);
+  }
+  ctx.restore();
+}
+function field(frame,time){
+  prepareSurface(frame);
+  const front=time+.23-lean*.5,w=canvas.width,bend=.055;
+  ctx.save();
+  ctx.scale(w,w);
+  for(let k=-1;k<=2;k++){
+    const x=front+k;
+    sheet(x,-bend,bend,1,0);
+    sheet(x,bend,spacing-bend,0,0);
+    sheet(x,spacing-bend,spacing+bend,0,1);
+    sheet(x,spacing+bend,1-bend,1,1);
+  }
+  // Shade only drawn texels. Transparent gaps retain the selected backdrop.
+  ctx.save();
+  ctx.globalCompositeOperation='source-atop';
+  for(let k=-1;k<=2;k++){
+    const x=front+k;
+    if(x-1>1 || x-spacing+lean<0)continue;
+    const width=(1-spacing)/(1+lean*lean);
+    const shade=ctx.createLinearGradient(x-spacing,0,x-spacing-width,lean*width);
+    shade.addColorStop(0,'rgba(4,17,32,.68)');
+    shade.addColorStop(.14,'rgba(4,17,32,.36)');
+    shade.addColorStop(.91,'rgba(4,17,32,.36)');
+    shade.addColorStop(1,'rgba(4,17,32,.65)');
+    ctx.fillStyle=shade;
+    ctx.beginPath();band(x,spacing,1);ctx.fill();
+  }
+  ctx.restore();
+  grilles(front);
+  for(let k=-1;k<=2;k++){
+    rail(front+k,time,1);
+    rail(front+k-spacing,time,-1);
+  }
+  ctx.restore();
 }
 function draw(force=false) {
   const frame = Math.floor(position);
-  if (!force && painted === frame) return;
-  painted = frame;
+  const tick = waves ? Math.floor(position*2) : frame;
+  if (!force && painted === tick) return;
+  painted = tick;
   $('number').textContent = String(frame).padStart(3,'0');
   $('time').textContent = (frame/atlas.fps).toFixed(2);
   $('scrub').value = frame;
@@ -227,8 +386,9 @@ function draw(force=false) {
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'low';
-  for(let row=0;row<tiles;row++)for(let col=0;col<tiles;col++)
-    blit(frame,col,row,size);
+  if(waves)field(frame,tick/(atlas.frames*2));
+  else for(let row=0;row<tiles;row++)for(let col=0;col<tiles;col++)
+    blit(ctx,frame,col,row,size);
 }
 function resize(){
   // Equal integral pixel widths keep every seam at an exact pixel boundary.
@@ -299,6 +459,20 @@ bind('tiles',value=>{
 });
 bind('speeds',value=>{speed=Number(value);select('speeds',value);});
 bind('modes',setTexture);
+bind('views',value=>{
+  waves=value==='waves';
+  select('views',value);
+  $('layers').hidden=!waves;
+  document.querySelector('.legend').hidden=!waves;
+  draw(true);
+});
+$('spacing').oninput=e=>{
+  const slider=e.target,seconds=Number(slider.value);
+  spacing=seconds/duration;
+  $('interval').textContent=seconds.toFixed(2)+' s';
+  slider.style.setProperty('--pct',(seconds-slider.min)/(slider.max-slider.min)*100+'%');
+  draw(true);
+};
 bind('swatches',value=>{
   background=value;
   $('view').dataset.bg=background;
@@ -313,7 +487,7 @@ $('next').onclick=()=>seek(Math.floor(position)+1);
 function nextGeneration(){seek(Math.floor(position)+atlas.frames/2);}
 $('advance').onclick=nextGeneration;
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.ctrlKey||e.altKey||e.metaKey||e.target===$('spacing'))return;
   if(e.code==='Space'){if(!e.repeat)setPlaying(!playing);}
   else if(e.key==='ArrowRight')seek(Math.floor(position)+1);
   else if(e.key==='ArrowLeft')seek(Math.floor(position)-1);

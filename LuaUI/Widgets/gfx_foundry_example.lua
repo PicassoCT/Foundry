@@ -22,6 +22,8 @@ function widget:Shutdown()
     vao, vbo, shader = nil, nil, nil
 end
 
+local waveSeconds = 3.84  -- 2.56 to 4.96 s of working time before subsidence
+
 local function stop(reason)
     Spring.Echo("[Foundry] " .. tostring(reason))
     widget:Shutdown()
@@ -93,7 +95,8 @@ function widget:DrawWorld()
         gl.Uniform("uTiles", tiles)
         gl.Uniform("uDebug", debugMode)
         local _,_,_,_,built = Spring.GetUnitHealth(id)
-        -- Reveal the recessed steel bed through cutouts in the baked animation.
+        -- The two passes use the same material clock, including through the grilles.
+        gl.Uniform("uWaveSeconds", waveSeconds)
         gl.Uniform("uLayered", 1)
         gl.Uniform("uConstruction", built or 1)  -- housing gauge and wall lights
 

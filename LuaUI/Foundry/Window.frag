@@ -8,7 +8,7 @@ flat in float invDiag;
 out vec4 fragColor;
 uniform float uTime,uTriangle,uDebug,uThreshold,uTiles;
 uniform vec3 uColor;
-uniform float uLayered, uConstruction;
+uniform float uLayered, uConstruction, uWaveSeconds;
 
 float edge(vec2 p){
     vec2 ds=min(p,1.-p)*aspect;
@@ -106,24 +106,49 @@ void main(){
         // A ray can meet the wall before reaching the active plane.
         // Through a gap, continue that same ray to the wall or the steel bed.
         bool layered=uLayered>.5;
-        float level=layered?.77:1.;
+        // The amber head presents a new course at the front. Under the
+        // cyan head its depth increases continuously. The old course stays
+        // at depth until the next incoming spar crosses that point.
+        float spacing=foundrySpacing(uWaveSeconds);
+        float age=foundryAge(p);
+        float sink=layered?foundrySink(age,spacing):0.;
+        float level=layered?mix(.42,.89,sink):1.;
+        vec2 scaffold=(p+.295*ray-.5)*aspect+.5;
         if(hit.x<level){
             color=wall(hit,aa);
         } else {
             vec2 plane=p+ray*level;
             float scale=max(uTiles,.25)/(1.-2.*inset);
-            vec2 tile=(plane-.5)*aspect*scale+.5;
+            vec2 tile=(plane-.5)*aspect*scale+.5-foundryDrop(sink);
             float lod=clamp(log2(foundrySize*scale*(1.+level*viewLocal.z)/max(span,1.)),0.,2.);
             // A single frame pair contains incoming stock and older assemblies.
             vec4 pin=foundrySampleLod(tile,foundryStaggeredFrames(tile),lod);
             float ao=smoothstep(inset,inset+.092,edge(plane));
-            pin.rgb*=mix(vec3(.38,.47,.59),vec3(.994,.997,1.),ao);
+            pin.rgb*=foundryLight(sink)*mix(vec3(.38,.47,.59),vec3(.994,.997,1.),ao);
+            if(layered){
+                float seat=foundrySeat(age,p);
+                pin=foundryInstall(pin,seat,aa);
+                // At a cutout the ray can still hit last cycle's deck.
+                // Its transform and frame equal the cyan head's final pose.
+                if(pin.a<1. && sink<1. && hit.x>=.89){
+                    vec2 prior=p+.89*ray;
+                    vec2 uv=(prior-.5)*aspect*scale+.5-foundryDrop(1.);
+                    vec4 old=foundrySampleLod(uv,foundryStaggeredFrames(uv),lod);
+                    float occ=smoothstep(inset,inset+.092,edge(prior));
+                    old.rgb*=mix(vec3(.38,.47,.59),vec3(.994,.997,1.),occ);
+                    pin+=foundryBacking(old,scaffold,age,spacing,sink,seat,aa)*(1.-pin.a);
+                }
+            }
             color=pin.rgb;
             if(pin.a<1.){
                 vec3 under=vec3(.09,.12,.17);
                 if(layered) under=hit.x<1.?wall(hit,aa):bed(back,aa)*(.52+.48*ao);
                 color+=under*(1.-pin.a);
             }
+        }
+        // Project independent, near-field stays onto the working deck.
+        if(layered && hit.x>.295){
+            color=foundryFronts(vec4(color,1.),p,scaffold,age,spacing,aa).rgb;
         }
         // The narrow strip of light is mounted on the lip.
         color+=led*.53*bar(d-inset-.003,.0014,aa);
