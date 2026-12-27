@@ -146,7 +146,8 @@ struct Stage{
    }
  }
  void spark(V p,f R,V c,f e=1){
-   V q=project(p);f size=max(.71f,R*scale);
+   if(R<=.08f)return;
+   V q=project(p);f size=max(.71f,R*scale);e*=sat(R*scale/.71f);
    for(int y=ceil(q.y-size);y<=q.y+size;y++)for(int x=ceil(q.x-size);x<=q.x+size;x++){
     f d=(sq(x-q.x)+sq(y-q.y))/sq(size);if(d>1)continue;
     auto&px=at(x,y);
@@ -344,22 +345,25 @@ void Stage::foundry(){
    int seed=87+13*i+j;
    f a=atan2(y,x)+.16f*open;
    V base=B.zz(20.3f)+ang(a,hypot(x,y)+open*88.f);
-   f size=11.6f*(1-S(.02,.23,open));
-   if(size>0){
-    disc(base,size,1.9f,ink,6,.45);
-    disc(base.up(2),size*.90f,1.5f,(h%2?iron:rim)*.85f,6,.4);
-    disc(base.up(3.5),size*.39f,.35f,dark,6,.1);
+   // The steel shutters slide radially into the rim. They stay full size.
+   f radius=hypot(x,y)+open*88.f;
+   if(radius<95.f){
+    base.z=20.3f-5*S(72,94,radius);
+    disc(base,11.6f,1.9f,ink,6,.45);
+    disc(base.up(2),10.4f,1.5f,(h%2?iron:rim)*.85f,6,.4);
+    disc(base.up(3.5),4.5f,.35f,dark,6,.1);
    }
-   f begin=.057f+h*.045f+rnd(seed)*.092f;
-   f walk=pulse(begin,begin+.128f,.401f+.015f*h,.524f,wrapTime);
-   if(walk>.001f){
+   // The rim acts as a magazine. Each worker stays at its real size,
+   // emerging from underneath the corresponding collar and returning to it.
+   f begin=.012f+h*.052f+rnd(seed)*.035f;
+   f walk=pulse(begin,begin+.155f,.373f+.016f*(3-h),.512f,wrapTime);
+   if(walk>.0001f){
     f s=1-walk;
-    f side=a+.52f*s;
-    V pos=B.zz(24.2f)+ang(side,hypot(x,y)+s*(116-hypot(x,y)));
-    pos=pos.up(9*s+4*sin(PI*s));
-    f hscale=sm(walk*4.4f);
-    bug(pos,PI+(side+T)*s,11.67f*hscale,S(.66f,.999f,walk),seed,(h==3?blue:mix(iron,sky,.45)),.08);
-    if(walk>.79f&&walk<.99f)for(int z=0;z<6;z++)spark(pos.up(8)+ang(z*PI/3,10),1.1,hot,1.8);
+    f side=a+.26f*s;
+    f rad=mix(hypot(x,y),98.f,s);
+    V pos=B.zz(24.2f-14*S(69,89,rad))+ang(side,rad);
+    bug(pos,PI+side*s,11.5f,S(.67f,.99f,walk),seed,(h==3?blue:mix(iron,sky,.45)),.08);
+    if(walk>.8f&&walk<.99f)for(int z=0;z<6;z++)spark(pos.up(8)+ang(z*PI/3,10),1.1,hot,1.8);
    }
   }
  }
@@ -391,62 +395,49 @@ void Stage::foundry(){
   beam(A.xy(y,-x).up(16),A.xy(y,x).up(16),.95f,.4,iron);
  }
  for(int i:{-1,1})for(int j:{-1,1})nut(A.up(12).xy(69*i,69*j),4);
- // The feedstock becomes a machine tool. A moving crossbeam carries the nozzle.
- f online=pulse(.005,.116,.414,.483,clock);
- f pass=lin(.098,.407,clock);
+ // Permanent feed magazines, rails and gantry. The head homes on the
+ // return stroke while its previous batch travels toward the receiving shaft.
+ f pass=pulse(.095f,.397f,.720f,.961f,clock);
  f hy=68-136*pass;
- f hx=sin(pass*PI*7)*sqrt(max(0.f,65*65-hy*hy));
  f print=pulse(.088,.115,.40,.421,clock);
- for(int side:{-1,1}){
-  V p=A.xy(side*92,0);
-  box(p,17,195,11,dark,0,1.6f,0,4);
-  for(int i=0;i<14;i++){
-   V q=p.xy(0,84-i*13).up(11);
-   f s=S((i*.033f),.51f+i*.033f,online);
-   if(s>0){
-    box(q,12*s,12.7f,30*s,iron,0,1);
-    box(q.up(30*s),6*s,12.7f,1.4f,white,0,.4f);
-    if(s<.99){
-     for(int d=0;d<12;d++){
-      int h=(side+1)*1017+i*19+d;
-      spark(q.up((30+28*rnd(h))*s).xy((1-s)*(rnd(h+71)-.5f)*69,(rnd(h+12)-.5f)*40),1.2f,arc,1);
-     }
-    }
-   }
+ f hx=sin(pass*PI*7)*sqrt(max(0.f,65*65-hy*hy))*print;
+ V head=A.xy(hx,hy).up(41);
+ for(int s:{-1,1}){
+  V p=A.xy(s*92,0);
+  box(p,26,197,11,dark,0,1.6f,0,4);
+  // Overhanging cartridge covers hide the loading end of each transfer.
+  box(p.up(29),29,178,9,iron,0,1.6,0,4);
+  for(int j=0;j<13;j++){
+   V q=p.xy(0,j*13-78).up(38);
+   box(q,22,10,1.4,dark,0,.4);
+   box(q.xy(s*8,0).up(1.4),3,8,1,mix(iron,mint,print),0,.25,print*.64);
   }
+  box(p.up(39.6),7,188,3,rim,0,.8);
   for(int end:{-1,1}){
-   box(p.xy(0,end*97),21,13,16,iron,0,2,0,3);
-   box(p.xy(0,end*97).up(16),12,5,1,yellow);
+   box(p.xy(0,end*94),25,15,43,iron,0,2,0,3);
+   box(p.xy(0,end*94).up(43),13,5,1,yellow);
+  }
+  V carriage=p.xy(0,hy).up(43);
+  box(carriage,23,35,11,dark,0,2,0,5);
+  box(carriage.up(11),20,28,4,yellow,0,1.5,0,3);
+  for(int j:{-1,1}){
+   nut(carriage.up(15).xy(0,j*9),2);
+   V a=carriage.xy(0,j*6).up(3),b=a.xy(-s*92,0);
+   beam(a,b,5.6,4,iron);beam(a.up(4),b.up(4),2,2,rim);
   }
  }
- if(online>.01){
-  V head=A.xy(hx,hy).up(41);
-  for(int s:{-1,1}){
-   V carriage=A.xy(s*92,hy).up(12+30*online);
-   box(carriage,23*online,35*online,11*online,dark,0,2,0,5);
-   box(carriage.up(11*online),20*online,28*online,4,yellow,0,1.5,0,3);
-   for(int j:{-1,1}){
-    nut(carriage.up(11*online+4).xy(0,j*9*online),2*online);
-    V a=carriage.xy(0,j*6).up(3),b=a.xy(-s*92*online,0);
-    beam(a,b,5.6*online,4,iron);beam(a.up(4),b.up(4),2,2,rim);
-   }
-  }
-  f w=sm((online-.61f)/.39f);
-  if(w>0){
-   disc(head.up(-8),6*w,15,brass,12);
-   box(head.up(3),26*w,32*w,13,dark,0,2,0,6);
-   box(head.up(16),22*w,28*w,5,white,0,2,0,4);
-   for(int i=-1;i<=1;i++)box(head.up(21).xy(i*4,-4),2.2,12,1,iron);
-   box(head.up(21).xy(0,8),14*w,4,1,arc,0,.4,1.7f*print);
-   if(print>0){
-    V tip=head.up(-7).xy(0,15);
-    spark(tip,5.6f,arc,5*print);
-    for(int i=0;i<54;i++){
-      f u=fract(t*(4+(i%5))+rnd(i));
-      V d=ang(rnd(i*77)*T+floor(t*4)*.3f,u*(16+rnd(i*89)*28));
-      beam(tip+d*.7f,tip+d,1.45f*(1-u),.5f,i%3?hot:arc,0,2.1f*print);
-    }
-   }
+ disc(head.up(-8),6,15,brass,12);
+ box(head.up(3),26,32,13,dark,0,2,0,6);
+ box(head.up(16),22,28,5,white,0,2,0,4);
+ for(int i=-1;i<=1;i++)box(head.up(21).xy(i*4,-4),2.2,12,1,iron);
+ box(head.up(21).xy(0,8),14,4,1,arc,0,.4,.15f+1.55f*print);
+ if(print>0){
+  V tip=head.up(-7).xy(0,15);
+  spark(tip,5.6f*print,arc,5*print);
+  for(int i=0;i<54;i++){
+   f u=fract(t*(4+(i%5))+rnd(i));
+   V d=ang(rnd(i*77)*T+u*.36f,u*(16+rnd(i*89)*28));
+   beam(tip+d*.7f,tip+d,1.45f*(1-u)*print,.5f,i%3?hot:arc,0,2.1f*print);
   }
  }
  // Assemble a load of interlocking hexapods, then transfer it into the shaft.
@@ -455,26 +446,28 @@ void Stage::foundry(){
  f twist=sink*PI*.52f;
  if(clock<.895){
   for(int j=-3;j<=3;j++)for(int i=-3;i<=3;i++){
-    int d=max({abs(i),abs(j),abs(i+j)}); if(d>3||d==0)continue;
+    int d=max({abs(i),abs(j),abs(i+j)}); if(d>3)continue;
     int seed=(i+4)*13+j+5;
     f x=i*15.25f,y=(j+i*.5f)*17.61f;
-    f start=.105f+(66-y)*.00228f;
-    f build=S(start-.092f,start+.016f,clock);
+    // Innermost cells arrive first. Their neighbors queue behind them on
+    // the same tracks, weld on contact and transfer with the platen.
+    int side=i==0 ? (j%2?1:-1) : (i>0?1:-1);
+    f arrive=.146f+(53-y)*.00128f+abs(i)*.035f;
+    f build=lin(arrive-.128f,arrive,clock);
     if(build<=0)continue;
-    f lock=S(.65f,.996f,build);
-    f dist=(1-build)*(49+39*rnd(seed));
+    f lock=S(.75f,1.f,build);
     V pos=cargo+(ang(twist,x)+ang(twist+PI/2,y))*shrink;
-    V offset=ang(rnd(seed)*T+2.6f*(1-build),dist);
+    V part=mix(A.xy(side*92,y).up(18),pos,build);
     V col=mix(blue,sky,.13f+(.32f*(d==3)));
     if(d==1)col=mix(col,white,.4f);
+    if(d==0)col=brass;
     col=col*(1-sink*.77f);
-    if(build<1)for(int m=0;m<19;m++){
+    if(lock>0&&lock<1)for(int m=0;m<10;m++){
      int r=seed*127+m;
-     f h=1-build;
-     V q=pos+offset*rnd(r+12)+ang(rnd(r)*T+3*h,h*(17+30*rnd(r+3)));
-     spark(q.up(h*(7+27*rnd(r+1))),(.5f+rnd(r+2))*sin(PI*build),r%5?sky:hot,.8f);
+     V q=part+ang(rnd(r)*T,(1-lock)*9+8);
+     spark(q.up((1-lock)*8+6),(1.f+rnd(r+2))*sin(PI*lock),m%2?arc:hot,.74f);
     }
-    bug(pos+offset+Z*(sin(build*PI)*18),twist+(1-build)*PI*2,10.06f*shrink*sm(build/.6f),lock,seed,col,sin(PI*build)*.44f);
+    bug(part,twist+(side>0?PI:0)*(1-lock),10.06f*shrink,lock,seed,col,sin(PI*lock)*.44f);
     if(lock>.95f&&d==3&&seed%3==0)spark(pos.up(8*shrink),1.3f*shrink,arc,.5f*(1-sink));
   }
   f ready=pulse(.354,.447,.79,.87,clock);
@@ -482,7 +475,10 @@ void Stage::foundry(){
    V p=cargo.up(8.3f*shrink);f k=shrink;
    for(int i=0;i<6;i++){
     f q=twist+i*T/6;
-    ring(p,(60+3*ready)*k,(60-3*ready)*k,3*k,(i%3?white:yellow)*(1-sink),1,q+.018f,PI/3-.036f);
+    V joint=p+ang(q,60*k);
+    V rimEnd=mix(joint,p+ang(q+PI/3,60*k),S(.32f,1,ready));
+    beam(joint,rimEnd,6*k,3*k,(i%3?white:yellow)*(1-sink));
+    if(ready>.32f&&ready<.99f)spark(rimEnd.up(3*k),2.1*k,hot,1);
     V a=p+ang(q+PI/6,17*k),b=p+ang(q+PI/6,(17+33*ready)*k);
     beam(a,b,5*k,2.2*k,navy*(1-sink));
     beam(a.up(2.3*k),b.up(2.3*k),1.8*k,.2,arc*(1-sink),0,.37);
@@ -599,7 +595,7 @@ void Stage::relay(){
   else if(x<3){
     f w=S(2,2.75,x);
     p=mix(V{181,92,14},pivot.up(19)+u*37,w);
-    a=theta;fold=S(2.46,2.83,x);
+    a=theta*w;fold=S(2.46,2.83,x);
   }else if(x<4){
     V begin=pivot.up(19)+ang(-.305,37);
     p=mix(begin,C.xy(-58,0).up(17),r);
@@ -623,14 +619,17 @@ void Stage::relay(){
 void Stage::circuit(){
  V core{91,158,0};
  auto conduit=[&](vector<V> path,f off){
+  f run=0;
   for(int i=1;i<int(path.size());i++){
    V a=path[i-1],b=path[i];
    beam(a,b,11,5,dark,1);beam(a.up(5),b.up(5),6,1,navy);
    beam(a.up(6),b.up(6),2.6,1,sky,0,.26f);
-   for(int j=0;j<3;j++){
-    f f1=fract(t*1.5f+j/3.f+off);
-    beam(mix(a,b,f1).up(7),mix(a,b,max(0.f,f1-.098f)).up(7),4.3f,.6f,arc,0,1.12f);
+   f len=(b-a).len();
+   for(f lead=45*fract(t*2+off-run/45);lead<len+9;lead+=45){
+    f lo=max(0.f,lead-9),hi=min(len,lead);
+    if(hi>lo)beam(mix(a,b,lo/len).up(7),mix(a,b,hi/len).up(7),4.3f,.6f,arc,0,1.12f);
    }
+   run+=len;
    if(i+1<path.size()){
     disc(b,9,7,iron,8);disc(b.up(7),5,1,ink,8);
     disc(b.up(8),2.8,1,arc,6,0,0,.55f);
@@ -653,17 +652,17 @@ void Stage::circuit(){
   V p=core+ang(a,51);
   box(p,11,14,17,(i%3?iron:yellow),a,1.5f,0,2);
   nut(p.up(17),2.5);
-  f u=sm(ready*1.6f-.6f*rnd(i+59));
+  f u=.76f+.24f*sm(ready*1.6f-.6f*rnd(i+59));
   if(u>.01f){
-   V q=core.up(9+u*5)+ang(a,34+(1-u)*30);
+   V q=core.up(9+u*5)+ang(a,33+(1-u)*45);
    box(q,14*u,13*u,14*u,iron,a,1.6f,0,3);
    for(int j:{-1,0,1}){
     box(q.up(14*u)+ang(a+PI/2,j*3.6),10*u,2.6*u,2,brass,a,.5);
    }
   }
  }
- if(ready>.001f){
-  f r=ready;
+ {
+  f r=.9f+.10f*ready;
   disc(core.up(9),25*r,13*r,dark,32);
   for(int i=0;i<3;i++){
    ring(core.up(10+15*r),26*r,21*r,3,white,10,spin*2+T*i/3,1.6);
@@ -674,7 +673,7 @@ void Stage::circuit(){
  }
  for(int i=0;i<175;i++){
   f u=fract(t*(1+(i%3)*.25f)+rnd(i*17));
-  f dist=(18+(1-ready)*53)*(1-u)+u*13;
+  f dist=(18+(1-ready)*24)*(1-u)+u*13;
   f a=rnd(i+77)*T+u*5;
   spark(core.up(23+u*14)+ang(a,dist),1.54f*sin(PI*u),i%3?mint:hot,.86);
  }
@@ -739,7 +738,7 @@ void Stage::colony(){
  }
  // A row of carts with a latching piston, traveling across the lower seam.
  for(int i=0;i<16;i++){
-   f x=i*40.f+40*fract(t);
+   f x=fmodf(i*40.f+40*t,640.f);
    bug({x,593,10},0,7.5f,0,0,(i%2?blue:navy));
  }
  // Opposed ratchets and a compressor
@@ -767,54 +766,64 @@ void Stage::colony(){
  beam(crank,press.up(4),10,6,white);
  axle(crank.up(6),8,t*PI/2);
  axle(press.up(10),8,t*PI/2);
- // A fresh truss locks down on top of the old honeycomb, column by column.
- // The return pass carries completed material under the deck and exposes the previous tier.
+ // Independent heads travel in the same direction. Blue hexapods crawl out
+ // from under the upper lip. The second pass stiffens them into a steel
+ // truss and feeds them into the lower return channel. No reversed playback.
  f cycle=fract(t*.125f+.33f);
- f front=pulse(0,.52f,.67f,1,cycle);
- f carriage=158+327*front;
  for(int col=0;col<14;col++){
   f x=178+22.05f*col;
-  f locked=S(x-24,x+9,carriage);
+  f phase=fract(cycle-(col+1)/15.f);
   for(int row=0;row<3;row++){
-   V p{x,520+25.46f*row+12.73f*(col%2),8};
-   f a=sm(locked*1.6f-row*.28f);
-   if(a<=.001f)continue;
-   f bend=(1-a)*55;
-   V start=p.xy(55+row*6,36).up(13);
-   V q=mix(start,p,a).up(16*sin(PI*a));
-   bug(q,PI+T*(1-a),14.52f*sm(a*2),sm(a),row+col,(col%3==0?blue:navy),.28f*sin(PI*a));
-   if(a<.999f){
-    for(int j=0;j<13;j++){
-     int id=col*563+row*14+j;
-     V d=ang(T*rnd(id)+a*4,32*rnd(id+17)*(1-a));
-     spark(q+d+Z*(7+11*rnd(id+2)),1.6f*sin(PI*a),id%3?mint:hot,.74f);
-    }
+   V site{x,520+25.46f*row+12.73f*(col%2),8};
+   f age=fract(phase-.028f*(2-row));
+   if(age>.70f)continue;
+   f arrive=S(0,.103f,age),depart=S(.525f+.027f*(2-row),.70f,age);
+   f cure=S(.30f,.55f,age);
+   V q=mix(V{x,499,9},site,arrive);
+   q=mix(q,V{x,594,8},depart);
+   V coat=mix(col%3==0?blue:navy,rim,cure*.87f);
+   bug(q,PI/2*(1-arrive+depart),13.3f,arrive*(1-depart),row+col,coat,.11f);
+   if(arrive>.93f&&depart<.55f){
+    V t0=q.up(11.5f);
+    for(int j=0;j<3;j++)beam(t0,t0+ang(T*j/3,11*cure),2.1f,1.4,white);
    }
   }
-  if(locked>.03f&&col>0){
+  f extend=pulse(.23f,.30f,.49f,.54f,phase);
+  if(extend>.001f&&col>0){
     V u{x-22,510.f+61*(col%2),22},v{x,510.f+61*((col+1)%2),22};
-    v=mix(u,v,locked);
+    v=mix(u,v,extend);
     beam(u,v,5,4,dark);beam(u.up(4),v.up(4),2.7f,1.4f,white);
     nut(u.up(5.5),3.1f);
   }
  }
  for(int j:{-1,1}){
-  V p{324,543+40.f*j,11};
-  box(p,353,8,7,iron);
-  box(p.up(7),350,3,1,rim);
-  box(p.up(8).xy(carriage-324,0),31,18,14,dark,0,2,0,3);
-  box(p.up(22).xy(carriage-324,0),26,14,4,yellow,0,1.6f,0,4);
-  for(int i:{-1,1})nut(p.up(26).xy(carriage-324+i*8,0),2.8);
- }
- V a{carriage,543,31};
- box(a,13,72,6,iron);box(a.up(6),5,72,1,rim);
- box(a.up(2).xy(0,25*sin(t*PI*3)),25,21,11,white,0,1.7f,0,4);
- box(a.up(13).xy(0,25*sin(t*PI*3)),15,8,1,arc,0,.5,1.4f);
- for(int i=0;i<43;i++){
-  f w=fract(t*4+rnd(i));
-  V p=a.up(9).xy(-10,25*sin(t*PI*3));
-  V delta=ang((rnd(i+190)-.5f)*3.2f+PI,w*23);
-  beam(p+delta*.64f,p+delta,1.5f*(1-w),.7,hot,0,2.1f);
+  V p{324,545+47.f*j,20};
+  box(p,353,29,6,dark,0,1.6f,0,6);
+  box(p.up(6),350,15,4,iron);
+  for(int i=0;i<14;i++){
+   V a{178+22.05f*i,p.y,30};
+   box(a,17,7,1,dark);
+   box(a.up(1),11,3,1,j<0?yellow:mint,0,.35,.3);
+  }
+  // Each shuttle returns around the back of its rail during the short
+  // pause between passes, instead of teleporting to its starting point.
+  f along=fract(cycle-(j<0?.075f:.56f));
+  f carriage=166+316*(along<.90f?along/.90f:1-sm((along-.90f)/.10f));
+  f lift=pulse(0,.044f,.85f,.90f,along);
+  V q=p.up(-7+19*lift).xy(carriage-324,0);
+  box(q,27,24,7,iron,0,1.8,0,4);
+  box(q.up(7),21,19,3,j<0?yellow:sky,0,1.4,0,4);
+  nut(q.up(10),4);
+  V tip=q.xy(0,-j*24*lift).up(-5);
+  beam(q,tip,8,5,white);
+  if(lift>.99f){
+   spark(tip.up(6),3,j<0?hot:mint,1.6);
+   for(int i=0;i<12;i++){
+    f w=fract(t*4+rnd(i));
+    V delta=ang((rnd(i+190)-.5f)*2.1f-j*PI/2,w*16);
+    beam(tip.up(6)+delta*.45f,tip.up(6)+delta,1.3f*(1-w),.7,j<0?hot:arc,0,1.4);
+   }
+  }
  }
  // A branching stream of small workers joins the load line.
  vector<V> lane={{595,398,13},{588,437,13},{545,480,9},{531,493,9},{531,551,9},{507,574,9},{483,574,9}};
@@ -827,15 +836,14 @@ void Stage::colony(){
    int j=int(v);
    V p=mix(lane[j],lane[j+1],v-j);
    V delta=lane[j+1]-lane[j];
-   bug(p,atan2(delta.y,delta.x),6.5f*pulse(0,.28,5.73,6,v),0,i,blue);
+   bug(p,atan2(delta.y,delta.x),6.5f,0,i,blue);
  }
- // A second line of foragers carries copper grains into the assembly chamber.
- for(int j=0;j<14;j++){
-  f w=fract(t*.25f+j/14.f);
-  V a{88+410*w,632-13*cos(w*2*T),0};
-  V delta={1,.38f*sin(w*2*T)};
-  f s=pulse(.033,.12,.87,.976,w);
-  bug(a,atan2(delta.y,delta.x),5.2f*s,0,0,blue);
-  spark(a+delta*(6.4f*s)+Z*4,2*s,hot,.6);
+ // The supply line continues across both sides of the tile.
+ for(int j=0;j<16;j++){
+  f x=fmodf(j*40.f+80*t,640.f);
+  V a{x,628-7*cos(x*2*T/640),0};
+  V delta={1,.1374f*sin(x*2*T/640)};
+  bug(a,atan2(delta.y,delta.x),5.2f,0,0,blue);
+  spark(a+delta*6.4f+Z*4,2,hot,.6);
  }
 }

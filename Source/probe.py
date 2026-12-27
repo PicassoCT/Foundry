@@ -27,6 +27,8 @@ ap.add_argument('--debug', action='store_true', help='render the size mask')
 ap.add_argument('--check', action='store_true', help='also assert near/far debug colors for a square')
 ap.add_argument('--layers', action='store_true')
 ap.add_argument('--progress', type=float, default=1.0)
+ap.add_argument('--movie', type=Path, help='optional 8 s H.264 loop with a periodic camera')
+ap.add_argument('--fps', type=int, default=36, choices=[18,24,30,36,48,60])
 a = ap.parse_args()
 N = a.size
 
@@ -157,7 +159,7 @@ def render(coverage,yaw,tilt,skew,triangle,debug):
     uniform('uAxisV',*v)
     uniform('uEye',*eye)
     uniform('uViewport',N,N)
-    uniform('uTime',a.time)
+    uniform('uTime',a.time%8)
     f=(a.time%8)*18
     uniform('foundryStep',int(f),(int(f)+1)%144,f%1)
     uniform('uThreshold',a.threshold)
@@ -186,3 +188,45 @@ if a.check:
         print(f'{span:.1f} px, threshold {a.threshold}, debug RGB',*color)
         assert int(color[expected]) > int(color[1-expected])+16, 'unexpected debug color'
     print('Near/far threshold checks passed')
+
+if a.movie:
+    import subprocess
+    if N % 2:
+        raise ValueError('H.264 output needs an even --size')
+    period=8*a.fps
+    def draw_at(i):
+        # The camera and both work fronts must share the same true period.
+        a.time=i/a.fps
+        phi=2*math.pi*(i%period)/period
+        return render(a.coverage,a.yaw+7*math.sin(phi),
+                      a.tilt+3*math.sin(2*phi),a.skew,a.triangle,a.debug)
+    fs=['ffmpeg','-loglevel','error','-y','-f','rawvideo','-video_size',f'{N}x{N}',
+        '-pixel_format','rgb24','-framerate',str(a.fps),'-i','pipe:0',
+        '-vf','scale=out_color_matrix=bt709,format=yuv420p','-an','-c:v','libx264',
+        '-preset','veryfast','-crf','16','-colorspace','bt709','-color_trc','bt709',
+        '-color_primaries','bt709','-threads','3','-movflags','+faststart',str(a.movie)]
+    first=draw_at(0)
+    cuts=[]
+    def delta(a,b):
+        return np.abs(a[::3,::3].astype(np.int16)-b[::3,::3]).mean()
+    with subprocess.Popen(fs,stdin=subprocess.PIPE) as pipe:
+        previous=None
+        for i in range(period):
+            frame=draw_at(i) if i else first
+            if previous is not None:
+                cuts.append(delta(frame,previous))
+            previous=frame
+            pipe.stdin.write(np.ascontiguousarray(frame).data)
+            if i%a.fps==0:
+                print(f'{i//a.fps} s',flush=True)
+        pipe.stdin.close()
+        if pipe.wait()!=0:
+            raise RuntimeError('FFmpeg encode failed')
+    # Evaluate the next instant without appending a duplicate first frame.
+    for i in (0,period//4,period//2,period*3//4):
+        if not np.array_equal(draw_at(i),draw_at(i+period)):
+            raise ValueError(f'Pixel mismatch at frame {i} after one cycle')
+    seam=delta(previous,first)
+    print(f'Four phase checks passed. Wrap {seam:.3f}, median {np.median(cuts):.3f}, max {max(cuts):.3f}')
+    if seam>1.5*max(cuts):
+        raise ValueError('Excess motion at the join')

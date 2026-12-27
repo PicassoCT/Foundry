@@ -53,19 +53,32 @@ vec4 sampleFoundryStaggered(vec2 tileUV) {
     return foundrySampleAt(tileUV, frames);
 }
 
-// A build front in surface coordinates. One front spans the entire face even
-// when many machine tiles repeat inside it. Progress 0 leaves old work exposed,
-// progress 1 covers it. The caller chooses the life span of the new layer.
-float foundryCoverage(vec2 surfaceUV,float progress) {
-    vec2 g = floor(clamp(surfaceUV,0.,1.) * vec2(22.,30.));
-    float delay=fract(dot(g,vec2(.75487767,.56984029)));
-    float id = clamp((g.x + (30.-g.y) * .66) / 41.8,0.,1.);
-    return smoothstep(.0,.075,clamp(progress,0.,1.)*1.18-id-.10*delay);
-}
 
-// Use with Foundry-RGBA over a game's existing hull. No old-frame capture
-// is needed. The surface UV runs 0..1 over the object, independent of tileUV.
+// A cycle is one atlas revolution. Surface UVs can be continuous across
+// multiple panels. Do not wrap either axis before computing a wave.
+float foundryCycle() {
+    return (foundryStep.x + foundryStep.z) / 144.;
+}
+float foundryAge(vec2 p) {
+    return fract(foundryCycle() + .17 - dot(vec2(p.x,1.-p.y),vec2(.83,.17)));
+}
+// uConstruction controls how long a new station remains in service. The
+// retire wave follows the assembly wave, even at constant game progress.
+float foundrySpacing(float progress) {
+    return mix(.24,.48,clamp(progress,0.,1.));
+}
+float foundryCoverage(vec2 surfaceUV,float progress) {
+    float a=foundryAge(surfaceUV);
+    float retire=foundrySpacing(progress);
+    return smoothstep(.0,.046,a)*(1.-smoothstep(retire+.068,retire+.12,a))
+           *smoothstep(.0,.07,progress);
+}
+// existing is premultiplied. Supply a live underlying pass if desired.
 vec4 foundryOverlay(vec4 existing, vec2 tileUV, vec2 surfaceUV, float progress) {
-    vec4 fresh = sampleFoundryStaggered(tileUV) * foundryCoverage(surfaceUV,progress);
-    return fresh + existing * (1.-fresh.a); // existing is premultiplied too
+    float age=foundryAge(surfaceUV), retire=foundrySpacing(progress);
+    float sink=smoothstep(retire,retire+.12,age)*(1.-smoothstep(.7,.99,age));
+    vec4 fresh=sampleFoundryStaggered(tileUV-sink*vec2(.028,.052))
+             * foundryCoverage(surfaceUV,progress);
+    fresh.rgb*=1.-.45*sink;
+    return fresh+existing*(1.-fresh.a);
 }

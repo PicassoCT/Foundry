@@ -67,10 +67,81 @@ float bridge(vec2 q,float aa,out vec3 color){
     color=mix(steel*.5,steel*1.6,m);
     color+=.19*bar(rib+.003,.0015,aa);
     color=mix(color,amber,bar(stripe(x*8.),.08,.04)*m);
-    float cart=bar(x-fract(uTime*.125)*aspect.x,.032,aa)*bar(y,.034,aa);
+    float loc=fract(uTime*.125);
+    float cart=bar(x-loc*aspect.x,.032,aa)*bar(y,.034,aa);
+    // The limit at the right edge matches entry from the left.
+    cart=max(cart,bar(x-(loc-1.)*aspect.x,.032,aa)*bar(y,.034,aa));
+    cart=max(cart,bar(x-(loc+1.)*aspect.x,.032,aa)*bar(y,.034,aa));
     color=mix(color,amber*(.48+.5*bar(y,.023,aa)),cart);
     return max(cart,max(web,m));
 }
+// Explicit LOD keeps atlas sampling independent of ray and side-wall branches.
+vec4 machine(vec2 uv,float offset,float lod){
+    vec2 cell=mod(floor(uv),4.);
+    float phase=mod(cell.x+2.*cell.y+floor(cell.y*.5),4.);
+    vec2 pair=mod(foundryStep.xy+offset+36.*phase,144.);
+    vec4 tint=foundryFrame(pair.x,uv,lod);
+    if(foundryStep.z>0.)tint=mix(tint,foundryFrame(pair.y,uv,lod),foundryStep.z);
+    return tint;
+}
+// Steel doors and diagonal webs follow the return carriage. The work bays
+// are open in the middle so the older equipment remains visible and moving.
+vec3 enclosure(vec3 base,vec2 uv,float age,float retire,float aa){
+    float close=smoothstep(retire-.018,retire+.155,age);
+    // Do not take the covers away early. They retract under the incoming jaw.
+    close+=1.-smoothstep(.010,.036,age);
+    if(close<=0.)return base;
+    vec2 cell=fract(uv*vec2(6.,7.));
+    float a=clamp(aa*6.,.004,.088);
+    float jy=min(cell.y,1.-cell.y),jx=min(cell.x,1.-cell.x);
+    float post=bar(jx,.035,a)*smoothstep(.0,.21,close);
+    float rail=bar(jy,.047,a)*smoothstep(.0,.21,close);
+    float diag=abs(cell.y-.5)-(.5-abs(cell.x-.5));
+    float gusset=bar(diag,.036,a)*smoothstep(.12,.32,close);
+    float reach=1.-smoothstep(close-.03,close+.03,cell.x);
+    float steelBar=max(max(rail,post),gusset)*reach;
+    // Each pair of shutters is pushed out from its frame, leaving a slit.
+    float travel=.21*smoothstep(.22,.96,close);
+    float door=1.-smoothstep(travel-a,travel+a,jy);
+    float bevel=bar(jy-travel,.014,a);
+    float rivet=1.-smoothstep(.024,.043+a,length(vec2(jx-.073,jy-.077)));
+    vec3 sheet=mix(vec3(.113,.17,.221),steel,.24+.19*cell.x);
+    sheet+=vec3(.08,.095,.102)*bar(jy-.135,.013,a);
+    sheet+=bevel*.23+rivet*.26;
+    float seam=bar(jx,.014,a);
+    sheet*=1.-seam*.63;
+    base=mix(base,sheet,door*smoothstep(.18,.36,close));
+    vec3 beamColor=mix(steel*.62,steel*1.35,bar(jy,.016,a)+bar(jx,.013,a));
+    base=mix(base,beamColor,steelBar);
+    float indicator=bar(jy-.1,.017,a)*bar(cell.x-.76,.079,a)*door;
+    base+=indicator*led*(.48+.38*sin(6.283185*(foundryCycle()*4.+floor(uv.x*6.)*.37)));
+    return base;
+}
+// Each traveling edge is a physical service rail with segmented amber weld
+// heads or cyan return clamps. The same rail can straddle the cycle seam.
+vec3 carriage(vec3 base,float dist,float along,vec3 signal,float aa,float dir){
+    float w=abs(dist);
+    if(w>.037)return base;
+    float cycle=foundryCycle();
+    float station=fract(along*6.+dir*cycle*2.);
+    float h=abs(station-.5);
+    float pod=bar(h,.14,.012+aa*4.);
+    float mask=bar(w,.010+.010*pod,aa);
+    base*=1.-.40*bar(dist-.006,.015,aa*2.);
+    vec3 metal=mix(steel*.33,steel*1.46,bar(w-.007,.0019,aa));
+    metal+=signal*bar(w,.0019,aa)*(.36+.52*bar(stripe(along*16.-cycle*4.),.28,.045));
+    vec3 trolley=mix(steel*.29,signal*.92,bar(h,.111,.008)*bar(w,.015,aa));
+    trolley=mix(trolley,steel*.17,bar(h,.079,.005)*bar(w,.010,aa));
+    trolley+=signal*bar(h,.032,.01)*bar(w,.004,aa);
+    metal=mix(metal,trolley,pod);
+    base=mix(base,metal,mask);
+    float bit=bar(h,.026,.008)*bar(dist-.016*dir,.006,aa);
+    // Short, periodic weld flashes stay attached to the assembly tips.
+    float flash=dir>0.?pow(max(0.,cos(6.283185*(cycle*16.+along*3.))),6.):0.;
+    float glow=bar(h,.088,.025)*bar(dist-.016*dir,.014,aa*2.);
+    return base+bit*signal*1.4+vec3(1.,.89,.59)*flash*(.5*glow+bit);
+}
+
 void main(){
     vec2 p=faceUV;
     if(uTriangle>.5 && p.x+p.y>1.) discard;
@@ -97,35 +168,48 @@ void main(){
         float scale=max(uTiles,.25);
         float lod=clamp(log2(320.*scale*(1.+viewLocal.z)/max(span,1.)),0.,2.);
         bool layers=uLayered>.5;
+        float gain=smoothstep(.0,.07,uConstruction);
+        float spacing=foundrySpacing(uConstruction);
+        // Keep the wave in a single, continuous surface coordinate system.
+        vec2 surface=p+ray*.65;
+        float age=foundryAge(surface);
+        float sink=smoothstep(spacing,spacing+.12,age)*(1.-smoothstep(.75,.94,age));
+        float incoming=1.-smoothstep(0.,.08,age);
+        float level=layers?.57+.26*sink+.084*incoming:1.;
         if(hit.x<1.) color=wall(hit,aa);
         else if(layers){
-            // A completed steel course. Freeze a different orientation and size
-            // under the moving level. Tint it to keep the depth cue visible.
             vec2 older=(back-.5)*aspect*scale;
-            vec4 raw=foundryFrame(76.,vec2(-older.y,older.x)*1.27+.5,min(2.,lod+.35));
+            vec2 oldUV=vec2(older.y,-older.x)+.5;
+            // Keep the old belts, reactors, and ant lanes running at depth.
+            vec4 raw=machine(oldUV,72.,min(2.,lod+.15));
             float gray=dot(raw.rgb,vec3(.27,.58,.15));
-            color=vec3(.08,.122,.18)*(1.-raw.a)+gray*vec3(.49,.60,.69);
+            color=vec3(.065,.106,.157)*(1.-raw.a)+mix(gray*vec3(.66,.79,.92),raw.rgb,.63)*.76;
             color*=.54+.46*smoothstep(inset,inset+.08,edge(back));
         }
-        // The near assembly course occludes both the older deck and far walls.
-        float level=layers?.73:1.;
         if(hit.x>=level){
             vec2 plane=p+ray*level;
             vec2 tile=(plane-.5)*aspect*scale+.5;
-            vec2 cell=mod(floor(tile),4.);
-            float phase=mod(cell.x+2.*cell.y+floor(cell.y*.5),4.);
-            vec2 frames=mod(foundryStep.xy+36.*phase,144.);
-            vec4 pin=foundryFrame(frames.x,tile,lod);
-            if(foundryStep.z>0.) pin=mix(pin,foundryFrame(frames.y,tile,lod),foundryStep.z);
+            if(layers)tile-=vec2(.016,.038)*sink;
+            vec4 pin=machine(tile,0.,lod);
             float ao=smoothstep(inset,inset+.111,edge(plane));
             pin.rgb*=mix(vec3(.33,.41,.55),vec3(.95,.97,1.),ao);
             if(layers){
-                float fill=foundryCoverage(plane,uConstruction);
-                pin*=fill;
-                color=pin.rgb+color*(1.-pin.a)+led*(fill*(1.-fill)*.23);
+                pin*=foundryCoverage(surface,uConstruction);
+                pin.rgb*=1.-.40*sink;
+                color=pin.rgb+color*(1.-pin.a);
             } else color=pin.rgb+vec3(.09,.12,.17)*(1.-pin.a);
-            color*=1.-.34*bridge(plane-vec2(.014,.045),.009,girder);
         }
+        if(layers && hit.x>.505 && gain>0.){
+            vec2 deck=(p+ray*.505-.5)*aspect*scale+.5;
+            float along=deck.y;
+            vec3 fixedDeck=enclosure(color,deck,age,spacing,aa*scale);
+            float weld=(fract(age-.021+.5)-.5);
+            float seal=age-spacing-.065;
+            vec3 surfaceColor=carriage(fixedDeck,weld,along,amber,aa,1.);
+            surfaceColor=carriage(surfaceColor,seal,along,led,aa,-1.);
+            color=mix(color,surfaceColor,gain);
+        }
+        if(hit.x>.41)color*=1.-.32*bridge(p+ray*.59-vec2(.014,.045),.009,girder);
         if(hit.x>.34){
             float opacity=bridge(p+.34*ray,aa,girder);
             color=mix(color,girder,opacity*smoothstep(115.,175.,span));
