@@ -1,0 +1,10 @@
+/Source/frames/
+/Source/output/
+/Source/atlas.rgb
+/Source/atlas.rgba
+/Source/foundry
+/Source/pack
+/Source/__pycache__/
+/triangle.png
+/window.png
+.DS_Store
